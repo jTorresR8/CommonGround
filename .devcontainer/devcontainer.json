@@ -19,6 +19,6 @@
       ]
     }
   },
-  "postCreateCommand": "npm install --prefix client && npm install --prefix server",
+  "postCreateCommand": "npm install && cp -n server/.env.example server/.env && npm install --prefix client && npm install --prefix server",
   "remoteUser": "node"
 }
