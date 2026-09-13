@@ -1,0 +1,24 @@
+{
+  "name": "CommonGround Dev",
+  "dockerComposeFile": "docker-compose.yml",
+  "service": "app",
+  "workspaceFolder": "/workspace",
+  "forwardPorts": [3000, 5000, 3306],
+  "portsAttributes": {
+    "3000": { "label": "React Client" },
+    "5000": { "label": "Express API" },
+    "3306": { "label": "MariaDB" }
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "dbaeumer.vscode-eslint",
+        "esbenp.prettier-vscode",
+        "dsznajder.es7-react-js-snippets",
+        "ms-vscode.vscode-typescript-next"
+      ]
+    }
+  },
+  "postCreateCommand": "npm install --prefix client && npm install --prefix server",
+  "remoteUser": "node"
+}

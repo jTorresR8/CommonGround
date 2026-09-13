@@ -1,0 +1,39 @@
+require('dotenv').config();
+const express = require('express');
+const cors = require('cors');
+const mysql = require('mysql2/promise');
+
+const corsOptions = {
+  origin: [
+    process.env.CLIENT_URL || 'http://localhost:5173',
+    'http://127.0.0.1:5173',
+  ],
+  credentials: true,
+};
+const app = express();
+app.use(cors(corsOptions));
+app.use(express.json());
+
+const PORT = process.env.PORT || 5000;
+
+// Basic DB connection pool
+const pool = mysql.createPool({
+  host: process.env.DB_HOST,
+  port: process.env.DB_PORT,
+  user: process.env.DB_USER,
+  password: process.env.DB_PASSWORD,
+  database: process.env.DB_NAME,
+});
+
+app.get('/api/health', async (req, res) => {
+  try {
+    await pool.query('SELECT 1');
+    res.json({ status: 'ok', db: 'connected' });
+  } catch (err) {
+    res.status(500).json({ status: 'error', message: err.message });
+  }
+});
+
+app.listen(PORT, () => {
+  console.log(`Server running on port ${PORT}`);
+});
