@@ -28,7 +28,7 @@ function Home() {
       <h3>Health Check</h3>
       {error && <p style={{ color: 'red' }}>Error: {error}</p>}
       {health && (
-        <pre style={{ background: '#f4f4f4', padding: '1rem' }}>
+        <pre style={{padding: '1rem' }}>
           {JSON.stringify(health, null, 2)}
         </pre>
       )}
