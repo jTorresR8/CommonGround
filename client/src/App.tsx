@@ -1,26 +1,83 @@
-import { Routes, Route, Link } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Routes, Route, NavLink } from 'react-router-dom';
 import Home from './pages/Home';
 import Login from './pages/Login';
 import Profile from './pages/Profile';
 import './App.css';
 
+type ThemeMode = 'light' | 'dark' | 'system';
+
+const THEME_KEY = 'common-ground-theme';
+
+const getSystemTheme = (): 'light' | 'dark' =>
+  window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+
 function App() {
+  const [theme, setTheme] = useState<ThemeMode>(() => {
+    if (typeof window === 'undefined') {
+      return 'system';
+    }
+
+    const savedTheme = window.localStorage.getItem(THEME_KEY);
+    return savedTheme === 'light' || savedTheme === 'dark' || savedTheme === 'system'
+      ? savedTheme
+      : 'system';
+  });
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const resolvedTheme = theme === 'system' ? getSystemTheme() : theme;
+
+    root.dataset.theme = resolvedTheme;
+    root.style.colorScheme = resolvedTheme;
+    window.localStorage.setItem(THEME_KEY, theme);
+  }, [theme]);
+
+  useEffect(() => {
+    if (theme !== 'system') {
+      return undefined;
+    }
+
+    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+    const handleThemeChange = () => {
+      const root = document.documentElement;
+      root.dataset.theme = getSystemTheme();
+      root.style.colorScheme = getSystemTheme();
+    };
+
+    if (typeof mediaQuery.addEventListener === 'function') {
+      mediaQuery.addEventListener('change', handleThemeChange);
+      return () => mediaQuery.removeEventListener('change', handleThemeChange);
+    }
+
+    mediaQuery.addListener(handleThemeChange);
+    return () => mediaQuery.removeListener(handleThemeChange);
+  }, [theme]);
+
   return (
     <div className="app-shell">
-      <h1>CommonGround</h1>
+      <header className="app-header">
+        <h1>CommonGround</h1>
 
-      <nav
-        className="app-nav"
-        style={{
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          gap: '1rem',
-        }}
-      >
-        <Link to="/" style={{ display: 'inline-block' }}>Home</Link>
-        <Link to="/login" style={{ display: 'inline-block' }}>Login</Link>
-        <Link to="/profile" style={{ display: 'inline-block' }}>Profile</Link>
+        <div className="theme-toggle" aria-label="Theme selector">
+          {(['light', 'dark', 'system'] as ThemeMode[]).map((option) => (
+            <button
+              key={option}
+              type="button"
+              className={`theme-button ${theme === option ? 'active' : ''}`}
+              onClick={() => setTheme(option)}
+              aria-pressed={theme === option}
+            >
+              {option[0].toUpperCase() + option.slice(1)}
+            </button>
+          ))}
+        </div>
+      </header>
+
+      <nav className="app-nav" aria-label="Main navigation">
+        <NavLink to="/">Home</NavLink>
+        <NavLink to="/login">Login</NavLink>
+        <NavLink to="/profile">Profile</NavLink>
       </nav>
 
       <Routes>
