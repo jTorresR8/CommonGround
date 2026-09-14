@@ -9,10 +9,18 @@ function App() {
     <div className="app-shell">
       <h1>CommonGround</h1>
 
-      <nav className="app-nav">
-        <Link to="/">Home</Link>
-        <Link to="/login">Login</Link>
-        <Link to="/profile">Profile</Link>
+      <nav
+        className="app-nav"
+        style={{
+          display: 'flex',
+          justifyContent: 'center',
+          alignItems: 'center',
+          gap: '1rem',
+        }}
+      >
+        <Link to="/" style={{ display: 'inline-block' }}>Home</Link>
+        <Link to="/login" style={{ display: 'inline-block' }}>Login</Link>
+        <Link to="/profile" style={{ display: 'inline-block' }}>Profile</Link>
       </nav>
 
       <Routes>
