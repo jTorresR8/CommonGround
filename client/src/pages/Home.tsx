@@ -11,8 +11,13 @@ function Home() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch('http://localhost:5000/api/health')
-      .then((res) => res.json())
+    fetch('/api/health')
+      .then((res) => {
+        if (!res.ok) {
+          throw new Error(`Request failed with status ${res.status}`);
+        }
+        return res.json();
+      })
       .then((data) => setHealth(data))
       .catch((err) => setError(err.message));
   }, []);
