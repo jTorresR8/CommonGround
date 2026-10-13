@@ -2,6 +2,10 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const mysql = require('mysql2/promise');
+const movieRoutes = require('./routes/movies');
+const createCatalogRoutes = require('./routes/catalog');
+
+
 
 const corsOptions = {
   origin: (origin, callback) => {
@@ -27,6 +31,8 @@ const corsOptions = {
 const app = express();
 app.use(cors(corsOptions));
 app.use(express.json());
+app.use('/api/movies', movieRoutes);
+
 
 const PORT = process.env.PORT || 5000;
 
@@ -38,6 +44,8 @@ const pool = mysql.createPool({
   password: process.env.DB_PASSWORD,
   database: process.env.DB_NAME,
 });
+
+app.use('/api', createCatalogRoutes(pool));
 
 app.get('/api/health', async (req, res) => {
   try {
