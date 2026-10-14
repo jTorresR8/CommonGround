@@ -1,9 +1,17 @@
 import { useEffect, useState } from 'react';
-import { Routes, Route, NavLink } from 'react-router-dom';
+import { Routes, Route, NavLink, Navigate } from 'react-router-dom';
 import Home from './pages/Home';
 import Login from './pages/Login';
 import Profile from './pages/Profile';
+import Register from './pages/Register';
+import MemberDashboard from './pages/MemberDashboard';
+import AdminDashboard from './pages/AdminDashboard';
 import './App.css';
+
+export interface User{
+  email: string;
+  role: string;
+}
 
 type ThemeMode = 'light' | 'dark' | 'system';
 
@@ -13,6 +21,7 @@ const getSystemTheme = (): 'light' | 'dark' =>
   window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 
 function App() {
+  const [user, setUser] = useState<User | null>(null);
   const [theme, setTheme] = useState<ThemeMode>(() => {
     if (typeof window === 'undefined') {
       return 'system';
@@ -76,14 +85,29 @@ function App() {
 
       <nav className="app-nav" aria-label="Main navigation">
         <NavLink to="/">Home</NavLink>
-        <NavLink to="/login">Login</NavLink>
         <NavLink to="/profile">Profile</NavLink>
+        {!user ? (
+          <NavLink to="/login">Login</NavLink>
+        ) : (
+          <NavLink to={user.role === 'admin' ? "/admin" : "/dashboard"}>Dashboard</NavLink>
+        )}
       </nav>
 
       <Routes>
         <Route path="/" element={<Home />} />
-        <Route path="/login" element={<Login />} />
         <Route path="/profile" element={<Profile />} />
+        <Route path="/register" element={<Register />} />
+        <Route path="/login" element={<Login setUser={setUser} />} />
+
+        <Route 
+          path="/admin" 
+          element={user?.role === 'admin' ? <AdminDashboard user={user} /> : <Navigate to="/login" />} 
+        />
+
+        <Route 
+          path="/dashboard" 
+          element={user?.role === 'member' ? <MemberDashboard user={user} /> : <Navigate to="/login" />} 
+        />
       </Routes>
     </div>
   );
