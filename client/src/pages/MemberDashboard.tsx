@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { type User } from '../App';
-import { searchCourses, searchMovies, searchInterests } from '../api/searchService'; 
+import {searchCourses, searchMovies, searchInterests, searchBooks, searchMusic,} from '../api/searchService'; 
 import SearchBar from '../components/SearchBar';
 import ResultCard from '../components/ResultCard';
 import MatchCard from '../components/MatchCard';
@@ -18,6 +18,13 @@ interface SearchResult {
   kind?: string;
   releaseDate?: string;
   overview?: string;
+  artistType?: string | null;
+  country?: string | null;
+  disambiguation?: string;
+  source?: string;
+  authors?: string[];
+  firstPublishYear?: number | null;
+  imageUrl?: string | null;
 }
 
 export default function MemberDashboard({ user }: DashboardProps) {
@@ -41,6 +48,8 @@ export default function MemberDashboard({ user }: DashboardProps) {
       let data;
       if (searchType === 'courses') data = await searchCourses(query);
       else if (searchType === 'movies') data = await searchMovies(query);
+      else if (searchType === 'books') data = await searchBooks(query);
+      else if (searchType === 'music') data = await searchMusic(query);
       else data = await searchInterests(query);
       setResults(data.results || []);
     } catch (err) {
@@ -71,6 +80,8 @@ export default function MemberDashboard({ user }: DashboardProps) {
           >
             <option value="movies">Movies</option>
             <option value="courses">Courses</option>
+            <option value="books">Books</option>
+            <option value="music">Music Artists</option>
             <option value="interests">General Interests</option>
           </select>
         </div>
@@ -81,13 +92,24 @@ export default function MemberDashboard({ user }: DashboardProps) {
         <div style={{ marginTop: '20px' }}>
           {results.map((item, index) => {
             const uniqueId = item.id || item.externalId || `fallback-${index}`;
+            const subtitle = item.source === 'openlibrary' ? [
+              item.authors?.join(', ') || 'Author unavailable',
+              item.firstPublishYear
+                ? `First published ${item.firstPublishYear}`
+                : 'Year unavailable',
+            ].join(' · ')
+          : item.source === 'tmdb' ? `Released ${item.releaseDate?.slice(0, 4) || 'Year unavailable'}`
+          : item.courseCode ||
+            item.kind ||
+            [item.artistType, item.country].filter(Boolean).join(' · ');
             return (
               <ResultCard 
                 key={uniqueId} 
                 id={uniqueId} 
                 title={item.title || item.name || 'Unknown'} 
-                subtitle={item.courseCode || item.kind} 
-                description={item.overview}
+                subtitle={subtitle}
+                imageUrl={item.imageUrl}
+                description={item.overview || item.disambiguation}
                 onAdd={() => handleAddToProfile(item)} 
               />
             );

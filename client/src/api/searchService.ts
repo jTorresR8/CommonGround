@@ -15,3 +15,20 @@ export const searchInterests = async (query: string) => {
   if (!response.ok) throw new Error('Interest search failed');
   return response.json();
 };
+
+export const searchBooks = async (query: string) => {
+  const response = await fetch(
+    `/api/books/search?q=${encodeURIComponent(query)}`,
+  );
+  if (!response.ok) throw new Error('Book search failed');
+  return response.json();
+};
+
+export const searchMusic = async (query: string) => {
+  const response = await fetch(
+    `/api/music/search?q=${encodeURIComponent(query)}`,
+  );
+
+  if (!response.ok) throw new Error('Music search failed');
+  return response.json();
+};

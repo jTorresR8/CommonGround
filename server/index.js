@@ -3,6 +3,8 @@ const express = require('express');
 const cors = require('cors');
 const mysql = require('mysql2/promise');
 const movieRoutes = require('./routes/movies');
+const bookRoutes = require('./routes/books');
+const musicRoutes = require('./routes/music');
 const createCatalogRoutes = require('./routes/catalog');
 
 
@@ -32,7 +34,8 @@ const app = express();
 app.use(cors(corsOptions));
 app.use(express.json());
 app.use('/api/movies', movieRoutes);
-
+app.use('/api/books', bookRoutes);
+app.use('/api/music', musicRoutes);
 
 const PORT = process.env.PORT || 5000;
 
