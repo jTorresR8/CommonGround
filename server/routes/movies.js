@@ -52,6 +52,9 @@ router.get('/search', async (req, res) => {
       results: data.results.map((movie) => ({
         source: 'tmdb',
         externalId: String(movie.id),
+        imageUrl: movie.poster_path
+        ? `https://image.tmdb.org/t/p/w185${movie.poster_path}`
+        : null,
         title: movie.title,
         releaseDate: movie.release_date || null,
         overview: movie.overview || '',
