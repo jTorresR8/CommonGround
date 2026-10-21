@@ -65,6 +65,16 @@ assert.equal(
   compare(ageFilter, makeProfile({ birth_date: null })).eligible,
   false,
 );
+// Maximum age boundary - exactly 25 should pass.
+assert.equal(
+  compare(ageFilter, makeProfile({ birth_date: '2001-10-10' })).eligible,
+  true,
+);
+// One year above the maximum age should fail.
+assert.equal(
+  compare(ageFilter, makeProfile({ birth_date: '2000-10-10' })).eligible,
+  false,
+);
 
 // Roughly one degree of latitude is about 69 miles.
 const nearbyOnly = makeProfile(

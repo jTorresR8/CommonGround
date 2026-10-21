@@ -103,3 +103,60 @@ assert.equal(candidate.settings.min_compatibility, 0);
 console.log(
   'Discovery checks passed: zero threshold, cutoff, override, hard filters, reciprocal preferences, completion, same account/mode, ranking, and pagination.',
 );
+// Profiles deemed inactive shouldn't be able to discover matches
+assert.throws(() =>
+    rankCandidates(
+        person(1, { is_active: 0 }),
+        [candidate],
+         score(100),
+        { today }
+    )
+);
+// Profiles must have at least 3 interests selected before they can discover matches
+assert.throws(() =>
+    rankCandidates(
+        person(1, { selectedSlugs: ['running', 'movies'] }),
+        [candidate],
+        score(100),
+        { today }
+    )
+);
+// Profiles must have discovery settings chosen before they can discover matches
+assert.throws(() =>
+    rankCandidates(
+        person(1, { settings: null }),
+        [candidate],
+        score(100),
+        { today }
+    )
+);
+
+// Pages with size 0 will be rejected
+assert.throws(
+    () => rankCandidates(viewer, [candidate], score(100), { today, limit: 0 }),
+    /Invalid page size or offset./
+);
+// Pages with size > 100 will be rejected
+assert.throws(
+    () => rankCandidates(viewer, [candidate], score(100), { today, limit: 101 }),
+    /Invalid page size or offset./
+);
+// Negative offsets will be rejected
+assert.throws(
+    () => rankCandidates(viewer, [candidate], score(100), { today, offset: -1 }),
+    /Invalid page size or offset./
+);
+// Fractional offsets will be rejected
+assert.throws(
+    () => rankCandidates(viewer, [candidate], score(100), { today, offset: 1.5 }),
+    /Invalid page size or offset./
+);
+// Page size of 100 should be accepted
+assert.doesNotThrow(
+    () => rankCandidates(viewer, [candidate], score(100), { today, limit: 100 }),
+);
+// An offset beyond the available results should return an empty page
+assert.deepEqual(
+    rankCandidates(viewer, [candidate], score(100), { today, offset: 1000 }).results,
+    []
+);

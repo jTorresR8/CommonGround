@@ -23,6 +23,7 @@ const cases = [
   ['3 shared out of 20', seq(0, 3), seq(0, 20), 40],
   ['1 shared, 20 each', seq(0, 20), ['x0', ...seq(20, 19)], 16],
   ['No overlap', seq(0, 3), seq(20, 3), 0],
+  ['Interest order', ['x2', 'x0', 'x1'], ['x0', 'x1', 'x2'], 100],
 ];
 for (const [label, a, b, expected] of cases) {
   assert.equal(compare(a, b).score, expected, label);
