@@ -39,6 +39,10 @@ assert.equal(compare(noSmoking, makeProfile()).eligible, true);
 
 // A disclosed smoker fails that filter.
 assert.equal(compare(noSmoking, makeProfile({ smokes: true })).eligible, false);
+console.log(
+  'PASS ID3: No-smoking preference with a smoking candidate returned eligible: false; expected false.',
+);
+
 
 // The candidate's preferences also apply.
 assert.equal(compare(makeProfile({ smokes: true }), noSmoking).eligible, false);
@@ -61,6 +65,10 @@ assert.equal(
   compare(ageFilter, makeProfile({ birth_date: '2006-10-11' })).eligible,
   false,
 );
+console.log(
+  'PASS ID5: Candidate born 2006-10-11 is age 19 on 2026-10-10. Minimum age 20 returned eligible: false; expected false.',
+);
+
 assert.equal(
   compare(ageFilter, makeProfile({ birth_date: null })).eligible,
   false,
