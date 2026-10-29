@@ -6,6 +6,8 @@ const movieRoutes = require('./routes/movies');
 const bookRoutes = require('./routes/books');
 const musicRoutes = require('./routes/music');
 const createCatalogRoutes = require('./routes/catalog');
+const createAuthRoutes = require('./routes/auth');
+const createSessionMiddleware = require('./middleware/session');
 
 
 
@@ -50,6 +52,7 @@ const pool = mysql.createPool({
 
 app.use('/api', createCatalogRoutes(pool));
 
+
 app.get('/api/health', async (req, res) => {
   try {
     await pool.query('SELECT 1');
@@ -59,6 +62,20 @@ app.get('/api/health', async (req, res) => {
   }
 });
 
-app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
+async function startServer() {
+  const sessionMiddleware = await createSessionMiddleware(pool);
+
+  app.use(sessionMiddleware);
+  app.use('/api/auth', createAuthRoutes(pool));
+  // Authentication and protected profile routes will go here.
+
+  app.listen(PORT, () => {
+    console.log(`Server running on port ${PORT}`);
+  });
+}
+
+startServer().catch(async (error) => {
+  console.error('Server startup failed:', error.message);
+  await pool.end();
+  process.exitCode = 1;
 });
