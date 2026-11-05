@@ -1,158 +1,194 @@
-import { useState } from 'react';
-import { type User } from '../App';
-import {searchCourses, searchMovies, searchInterests, searchBooks, searchMusic,} from '../api/searchService'; 
-import SearchBar from '../components/SearchBar';
-import ResultCard from '../components/ResultCard';
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { getProfiles, getDiscovery, type UserProfile, type DiscoveryResponse, } from '../api/profileService';
+import type { User } from '../App';
 import MatchCard from '../components/MatchCard';
 
 interface DashboardProps {
   user: User;
 }
 
-interface SearchResult {
-  id?: string;
-  externalId?: string;
-  title?: string;
-  name?: string;
-  courseCode?: string;
-  kind?: string;
-  releaseDate?: string;
-  overview?: string;
-  artistType?: string | null;
-  country?: string | null;
-  disambiguation?: string;
-  source?: string;
-  authors?: string[];
-  firstPublishYear?: number | null;
-  imageUrl?: string | null;
+interface DiscoveryState {
+  profileId: string;
+  minimum: number;
+  data?: DiscoveryResponse;
+  error?: string;
 }
 
 export default function MemberDashboard({ user }: DashboardProps) {
-  const [results, setResults] = useState<SearchResult[]>([]);
-  const [error, setError] = useState('');
-  const [searchType, setSearchType] = useState('movies');
-  
-  const [savedSelections, setSavedSelections] = useState<SearchResult[]>([]);
+  const [discovery, setDiscovery] = useState<DiscoveryState | null>(null);
+  const [panel, setPanel] = useState<'matches' | 'messages'>('messages');
+  const [profiles, setProfiles] = useState<UserProfile[]>([]);
+  const [profileId, setProfileId] = useState('');
+  const [profilesLoading, setProfilesLoading] = useState(true);
+  const [profileError, setProfileError] = useState('');
   const [minScore, setMinScore] = useState(50);
 
-  // Hardcoded mock matches 
-  const mockMatches = [
-    { id: 'm1', name: 'Alex', score: 95, sharedInterests: ['Hereditary', 'Horror Movies'] },
-    { id: 'm2', name: 'Sam', score: 70, sharedInterests: ['CEN 3031', 'Rock Climbing'] },
-    { id: 'm3', name: 'Jordan', score: 45, sharedInterests: ['Legally Blonde'] }
-  ];
-
-  const handleSearch = async (query: string) => {
-    try {
-      setError('');
-      let data;
-      if (searchType === 'courses') data = await searchCourses(query);
-      else if (searchType === 'movies') data = await searchMovies(query);
-      else if (searchType === 'books') data = await searchBooks(query);
-      else if (searchType === 'music') data = await searchMusic(query);
-      else data = await searchInterests(query);
-      setResults(data.results || []);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to fetch results');
-      setResults([]);
+  useEffect(() => {
+    let cancelled = false;
+    async function loadProfiles() {
+      try {
+        const data = await getProfiles();
+        if (!cancelled) {
+          setProfiles(data);
+          setProfileId(data[0]?.id ?? '');
+        }
+      } catch (error) {
+        if (!cancelled) setProfileError(
+          error instanceof Error ? error.message : 'Unable to load profiles.',
+        );
+      } finally {
+        if (!cancelled) setProfilesLoading(false);
+      }
     }
-  };
+    void loadProfiles();
+    return () => { cancelled = true; };
+  }, []);
 
-  const handleAddToProfile = (item: SearchResult) => {
-    const uniqueId = item.id || item.externalId;
-    if (!savedSelections.find(s => (s.id || s.externalId) === uniqueId)) {
-      setSavedSelections([...savedSelections, item]);
+    useEffect(() => {
+    if (!profileId) return;
+
+    let cancelled = false;
+
+    async function loadDiscovery() {
+      try {
+        const data = await getDiscovery(profileId, minScore);
+
+        if (!cancelled) {
+          setDiscovery({ profileId, minimum: minScore, data });
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setDiscovery({
+            profileId,
+            minimum: minScore,
+            error: error instanceof Error
+              ? error.message
+              : 'Unable to load recommendations.',
+          });
+        }
+      }
     }
-  };
+
+    const timeout = window.setTimeout(() => {
+      void loadDiscovery();
+    }, 250);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timeout);
+    };
+  }, [profileId, minScore]);
+
+  // Only display results belonging to the selected profile.
+    const currentDiscovery =
+    discovery?.profileId === profileId &&
+    discovery.minimum === minScore
+      ? discovery
+      : undefined;
 
   return (
     <div style={{ padding: '20px', display: 'flex', gap: '40px', flexWrap: 'wrap' }}>
-      
       <div style={{ flex: '1 1 400px', maxWidth: '600px' }}>
         <h2>Member Dashboard</h2>
         <p>Welcome, {user.email || 'Member'}!</p>
-        
-        <div style={{ marginBottom: '10px' }}>
-          <select 
-            value={searchType} 
-            onChange={(e) => { setSearchType(e.target.value); setResults([]); setError(''); }}
-            style={{ padding: '8px', borderRadius: '4px', width: '100%' }}
-          >
-            <option value="movies">Movies</option>
-            <option value="courses">Courses</option>
-            <option value="books">Books</option>
-            <option value="music">Music Artists</option>
-            <option value="interests">General Interests</option>
-          </select>
-        </div>
-        
-        <SearchBar onSearch={handleSearch} placeholder={`Search for ${searchType}...`} />
-        {error && <p style={{ color: 'red' }}>{error}</p>}
-        
-        <div style={{ marginTop: '20px' }}>
-          {results.map((item, index) => {
-            const uniqueId = item.id || item.externalId || `fallback-${index}`;
-            const subtitle = item.source === 'openlibrary' ? [
-              item.authors?.join(', ') || 'Author unavailable',
-              item.firstPublishYear
-                ? `First published ${item.firstPublishYear}`
-                : 'Year unavailable',
-            ].join(' · ')
-          : item.source === 'tmdb' ? `Released ${item.releaseDate?.slice(0, 4) || 'Year unavailable'}`
-          : item.courseCode ||
-            item.kind ||
-            [item.artistType, item.country].filter(Boolean).join(' · ');
-            return (
-              <ResultCard 
-                key={uniqueId} 
-                id={uniqueId} 
-                title={item.title || item.name || 'Unknown'} 
-                subtitle={subtitle}
-                imageUrl={item.imageUrl}
-                description={item.overview || item.disambiguation}
-                onAdd={() => handleAddToProfile(item)} 
+        <section aria-label="Matches and messages" style={{ border: '1px solid #ccc', padding: '20px', borderRadius: '8px', minHeight: '350px' }}>
+          <div style={{ display: 'flex', gap: '12px' }}>
+            <button type="button" aria-pressed={panel === 'matches'} onClick={() => setPanel('matches')}>Matches</button>
+            <button type="button" aria-pressed={panel === 'messages'} onClick={() => setPanel('messages')}>Messages</button>
+          </div>
+          <h3>{panel === 'matches' ? 'Your matches' : 'Your conversations'}</h3>
+          <p>{panel === 'matches'
+            ? 'Mutual matches will appear here once connecting is available.'
+            : 'Conversations will appear here once messaging is available.'}</p>
+        </section>
+      </div>
+
+      <section aria-labelledby="discovery-heading" style={{ flex: '1 1 400px', maxWidth: '500px', backgroundColor: '#f4f4f4', padding: '20px', borderRadius: '8px' }}>
+        <h3 id="discovery-heading">Discover Matches</h3>
+        {profilesLoading ? (
+          <p role="status">Loading profiles…</p>
+        ) : profileError ? (
+          <p role="alert">{profileError}</p>
+        ) : profiles.length === 0 ? (
+          <p><Link to="/profile">Create a profile</Link> to get started.</p>
+        ) : (
+          <>
+            <label htmlFor="discovery-profile">Discover as:</label>
+            <select
+              id="discovery-profile"
+              value={profileId}
+              onChange={(event) => {
+                setDiscovery(null);
+                setProfileId(event.target.value)}}
+              style={{ display: 'block', width: '100%', padding: '8px', margin: '8px 0 16px' }}
+            >
+              {profiles.map((profile) => (
+                <option key={profile.id} value={profile.id}>
+                  {profile.displayName} — {profile.mode.replaceAll('_', ' ')}
+                </option>
+              ))}
+            </select>
+            <p><Link to="/profile">Manage interests and preferences</Link></p>
+                <div style={{ marginBottom: '20px' }}>
+              <label
+                htmlFor="minimum-compatibility"
+                style={{
+                  display: 'block',
+                  marginBottom: '8px',
+                  fontWeight: 'bold',
+                }}
+              >
+                Minimum Compatibility Score: {minScore}%
+              </label>
+
+              <input
+                id="minimum-compatibility"
+                type="range"
+                min={0}
+                max={100}
+                step={1}
+                value={minScore}
+                onChange={(event) => {
+                  setMinScore(Number(event.target.value));
+                }}
+                style={{ width: '100%', accentColor: '#007bff' }}
               />
-            );
-          })}
-        </div>
-      </div>
+            </div>
+                        {!currentDiscovery ? (
+              <p role="status">Finding profiles…</p>
+            ) : currentDiscovery.error ? (
+              <p role="alert">{currentDiscovery.error}</p>
+            ) : currentDiscovery.data ? (
+              <>
+                <p>
+                  {currentDiscovery.data.total} eligible profiles
+                </p>
 
-      <div style={{ flex: '1 1 400px', maxWidth: '500px', backgroundColor: '#f4f4f4', padding: '20px', borderRadius: '8px' }}>
-        <h3>My Saved Interests ({savedSelections.length})</h3>
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '30px' }}>
-          {savedSelections.map((item, i) => (
-            <span key={i} style={{ backgroundColor: '#fff', border: '1px solid #ccc', padding: '4px 8px', borderRadius: '16px', fontSize: '0.85em' }}>
-              {item.title || item.name}
-            </span>
-          ))}
-          {savedSelections.length === 0 && <span style={{ color: '#777' }}>Search and add items to see them here!</span>}
-        </div>
+                {currentDiscovery.data.results.length === 0 ? (
+                  <p>No profiles to discover yet.</p>
+                ) : (
+                  currentDiscovery.data.results.map((match) => (
+                    <MatchCard
+                      key={match.profileId}
+                      name={match.displayName}
+                      score={match.score}
+                      sharedInterests={match.sharedInterests}
+                    />
+                  ))
+                )}
 
-        <h3>Discover Matches</h3>
-        <div style={{ marginBottom: '20px' }}>
-          <label style={{ display: 'block', marginBottom: '8px', fontWeight: 'bold' }}>
-            Minimum Compatibility Score: {minScore}%
-          </label>
-          <input 
-            type="range" 
-            min="0" max="100" 
-            value={minScore} 
-            onChange={(e) => setMinScore(Number(e.target.value))} 
-            style={{ width: '100%' }}
-          />
-        </div>
-
-        <div>
-          {/*mock matches based on the slider value */}
-          {mockMatches.filter(m => m.score >= minScore).map(match => (
-            <MatchCard key={match.id} name={match.name} score={match.score} sharedInterests={match.sharedInterests} />
-          ))}
-          {mockMatches.filter(m => m.score >= minScore).length === 0 && (
-            <p>No matches found above {minScore}%.</p>
-          )}
-        </div>
-      </div>
-      
+                {currentDiscovery.data.hasMore && (
+                  <p>
+                    Showing the first batch of recommendations.
+                    Additional results are available.
+                  </p>
+                )}
+              </>
+            ) : null}
+          </>
+        )}
+      </section>
     </div>
   );
 }

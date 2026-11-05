@@ -25,10 +25,10 @@ function validateRegistration(body) {
 
   if (
     typeof body.password !== 'string' ||
-    body.password.length < 15 ||
+    body.password.length < 8 ||
     body.password.length > 128
   ) {
-    return { error: 'Password must be between 15 and 128 characters.' };
+    return { error: 'Password must be between 8 and 128 characters.' };
   }
 
   return {
