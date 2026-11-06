@@ -13,6 +13,3 @@ React + TypeScript · Node.js/Express · MariaDB
 
 ## Team
 Group 9 / 10705
-
-
-dummy commit, in class act
