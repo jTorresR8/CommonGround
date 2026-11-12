@@ -3,10 +3,10 @@ const argon2 = require('argon2');
 async function hashPassword(password) {
   if (
     typeof password !== 'string' ||
-    password.length < 15 ||
+    password.length < 8 ||
     password.length > 128
   ) {
-    throw new Error('Password must be between 15 and 128 characters.');
+    throw new Error('Password must be between 8 and 128 characters.');
   }
 
   // Preserve the exact password, including spaces.

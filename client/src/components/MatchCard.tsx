@@ -13,6 +13,8 @@ export default function MatchCard({ name, score, sharedInterests }: MatchCardPro
           {score}% Match
         </span>
       </div>
+      {sharedInterests.length > 0 && (
+      <>
       <p style={{ margin: '0 0 8px 0', fontSize: '0.9em', color: '#555' }}>Shared Interests:</p>
       <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
         {sharedInterests.map((interest, index) => (
@@ -21,6 +23,8 @@ export default function MatchCard({ name, score, sharedInterests }: MatchCardPro
           </span>
         ))}
       </div>
+      </>
+      )}
       <div style={{ marginTop: '16px', display: 'flex', gap: '8px' }}>
         <button style={{ flex: 1, padding: '8px', backgroundColor: '#007bff', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>Connect</button>
         <button style={{ flex: 1, padding: '8px', backgroundColor: '#ccc', color: '#333', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>Skip</button>

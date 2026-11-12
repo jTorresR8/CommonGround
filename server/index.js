@@ -8,6 +8,7 @@ const musicRoutes = require('./routes/music');
 const createCatalogRoutes = require('./routes/catalog');
 const createAuthRoutes = require('./routes/auth');
 const createSessionMiddleware = require('./middleware/session');
+const createProfileRoutes = require('./routes/profiles');
 
 
 
@@ -68,6 +69,8 @@ async function startServer() {
   app.use(sessionMiddleware);
   app.use('/api/auth', createAuthRoutes(pool));
   // Authentication and protected profile routes will go here.
+
+  app.use('/api/profiles', createProfileRoutes(pool));
 
   app.listen(PORT, () => {
     console.log(`Server running on port ${PORT}`);

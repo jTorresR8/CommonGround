@@ -160,7 +160,28 @@ async function discoverProfiles(db, profileId, options = {}) {
     [profileId],
   );
   viewer.overrideSlugs = overrides.map((row) => row.slug);
-  const { compare } = await loadMatchingCatalog(db);
-  return rankCandidates(viewer, [...profiles.values()], compare, options);
+    const { compare, names } = await loadMatchingCatalog(db);
+  const discovery = rankCandidates(
+    viewer,
+    [...profiles.values()],
+    compare,
+    options,
+  );
+
+  const viewerInterests = new Set(viewer.selectedSlugs);
+
+  return {
+    ...discovery,
+    results: discovery.results.map((match) => {
+      const candidate = profiles.get(match.profileId);
+
+      return {
+        ...match,
+        sharedInterests: candidate.selectedSlugs
+          .filter((slug) => viewerInterests.has(slug))
+          .map((slug) => names.get(slug) ?? slug),
+      };
+    }),
+  };
 }
 module.exports = { rankCandidates, discoverProfiles };
