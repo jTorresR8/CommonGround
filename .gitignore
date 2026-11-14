@@ -28,6 +28,10 @@ yarn-error.log*
 *.dump
 mariadb-data/
 
+
+# Uploaded images
+/server/uploads/
+
 # OS files
 .DS_Store
 Thumbs.db

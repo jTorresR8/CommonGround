@@ -16,6 +16,11 @@ export default defineConfig(({ mode }) => {
           target: `http://localhost:${PORT || '5000'}`,
           changeOrigin: true,
         },
+                '/socket.io': {
+          target: `http://localhost:${PORT || '5000'}`,
+          changeOrigin: true,
+          ws: true,
+        },
       },
     },
   }

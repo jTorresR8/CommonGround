@@ -9,8 +9,11 @@ const createCatalogRoutes = require('./routes/catalog');
 const createAuthRoutes = require('./routes/auth');
 const createSessionMiddleware = require('./middleware/session');
 const createProfileRoutes = require('./routes/profiles');
-
-
+const createMessageRoutes = require('./routes/messages');
+const { createServer } = require('node:http');
+const { Server } = require('socket.io');
+const createProfilePhotoRoutes = require('./routes/profile-photos');
+const createPhotoRoutes = require('./routes/photos');
 
 const corsOptions = {
   origin: (origin, callback) => {
@@ -63,6 +66,8 @@ app.get('/api/health', async (req, res) => {
   }
 });
 
+
+
 async function startServer() {
   const sessionMiddleware = await createSessionMiddleware(pool);
 
@@ -71,8 +76,80 @@ async function startServer() {
   // Authentication and protected profile routes will go here.
 
   app.use('/api/profiles', createProfileRoutes(pool));
+  app.use('/api/profiles', createProfilePhotoRoutes(pool));
+  app.use('/api/photos', createPhotoRoutes(pool));
+  app.use('/api/matches', createMessageRoutes(pool));
+  
+  const httpServer = createServer(app);
 
-  app.listen(PORT, () => {
+  const io = new Server(httpServer, {
+    cors: corsOptions,
+    maxHttpBufferSize: 16 * 1024,
+    allowRequest: (req, callback) => {
+      const origin = req.headers.origin;
+
+      if (!origin) {
+        callback(null, false);
+        return;
+      }
+
+      corsOptions.origin(origin, (error, allowed) => {
+        callback(null, !error && allowed === true);
+      });
+    },
+  });
+
+  // Share the existing login session.
+  io.engine.use(sessionMiddleware);
+
+  io.use((socket, next) => {
+    const session = socket.request.session;
+    const suppliedToken = socket.handshake.auth?.csrfToken;
+
+    if (
+      !session?.userId ||
+      typeof suppliedToken !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(suppliedToken) ||
+      suppliedToken !== session.csrfToken
+    ) {
+      return next(new Error('Please sign in again.'));
+    }
+
+    next();
+  });
+
+  io.on('connection', (socket) => {
+    const userId = String(socket.request.session.userId);
+
+    // Only the server chooses which account receives notifications.
+    socket.join(`user:${userId}`);
+
+    let checkingSession = false;
+
+    const sessionCheck = setInterval(() => {
+      if (checkingSession) return;
+      checkingSession = true;
+
+      socket.request.session.reload((error) => {
+        checkingSession = false;
+
+        if (
+          error ||
+          String(socket.request.session?.userId) !== userId
+        ) {
+          socket.disconnect(true);
+        }
+      });
+    }, 30_000);
+
+    socket.on('disconnect', () => {
+      clearInterval(sessionCheck);
+    });
+  });
+
+  app.set('io', io);
+
+  httpServer.listen(PORT, () => {
     console.log(`Server running on port ${PORT}`);
   });
 }

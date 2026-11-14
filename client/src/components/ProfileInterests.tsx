@@ -5,6 +5,9 @@ import {
   getProfileInterests,
   addProfileInterest,
   type UserProfile,
+  addProfileMovie,
+  addProfileBook,
+  removeProfileInterest,
 } from '../api/profileService';
 import {searchCourses, searchMovies, searchInterests, searchBooks, searchMusic,} from '../api/searchService';
 import SearchBar from './SearchBar';
@@ -105,21 +108,59 @@ export default function ProfileInterests() {
       return;
     }
     // Course and external provider IDs are not local interest IDs.
-    if (!item.id || !item.kind || item.source || item.courseCode) {
-      setProfileError('Saving is currently available for General Interests. Other categories are next.');
+    const isMovie = item.source === 'tmdb' && !!item.externalId;
+    const isBook = item.source === 'openlibrary' && !!item.externalId;
+    const isLocalInterest =
+      !!item.id && !!item.kind && !item.source && !item.courseCode;
+
+    if (!isMovie && !isBook && !isLocalInterest) {
+      setProfileError('Saving music and courses is coming next.');
       return;
     }
-    if (savedSelections.some((saved) => saved.id === item.id)) return;
+
+    if (
+      isLocalInterest &&
+      savedSelections.some((saved) => saved.id === item.id)
+    ) {
+      return;
+    }
     setProfileError('');
     setIsSaving(true);
     try {
-      const interest = await addProfileInterest(profileId, item.id);
+      const interest = isMovie
+        ? await addProfileMovie(profileId, item.externalId!)
+        : isBook
+          ? await addProfileBook(profileId, item.externalId!)
+          : await addProfileInterest(profileId, item.id!);
       setSavedSelections((current) =>
         current.some((saved) => saved.id === interest.id)
           ? current : [...current, interest],
       );
     } catch (error) {
       setProfileError(error instanceof Error ? error.message : 'Unable to save interest.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleRemoveInterest = async (item: SearchResult) => {
+    if (!profileId || !item.id || isSaving || interestsLoading) return;
+
+    setProfileError('');
+    setIsSaving(true);
+
+    try {
+      await removeProfileInterest(profileId, item.id);
+
+      setSavedSelections((current) =>
+        current.filter((saved) => saved.id !== item.id),
+      );
+    } catch (error) {
+      setProfileError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to remove interest.',
+      );
     } finally {
       setIsSaving(false);
     }
@@ -210,9 +251,44 @@ export default function ProfileInterests() {
       <div style={{ flex: '1 1 400px', maxWidth: '500px', backgroundColor: '#f4f4f4', padding: '20px', borderRadius: '8px' }}>
         <h3>My Saved Interests ({savedSelections.length})</h3>
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '30px' }}>
-          {savedSelections.map((item, i) => (
-            <span key={i} style={{ backgroundColor: '#fff', border: '1px solid #ccc', padding: '4px 8px', borderRadius: '16px', fontSize: '0.85em' }}>
+                    {savedSelections.map((item) => (
+            <span
+              key={item.id}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '8px',
+                backgroundColor: '#fff',
+                border: '1px solid #ccc',
+                padding: '4px 8px 4px 12px',
+                borderRadius: '16px',
+                fontSize: '0.85em',
+              }}
+            >
               {item.title || item.name}
+
+              <button
+                type="button"
+                aria-label={`Remove ${item.title || item.name}`}
+                disabled={isSaving || interestsLoading}
+                onClick={() => void handleRemoveInterest(item)}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  width: '28px',
+                  height: '28px',
+                  padding: 0,
+                  border: 'none',
+                  borderRadius: '50%',
+                  backgroundColor: 'transparent',
+                  color: 'inherit',
+                  fontSize: '20px',
+                  cursor: isSaving ? 'wait' : 'pointer',
+                }}
+              >
+                <span aria-hidden="true">×</span>
+              </button>
             </span>
           ))}
           {!interestsLoading && savedSelections.length === 0 && <span style={{ color: '#777' }}>Search and add items to see them here!</span>}
