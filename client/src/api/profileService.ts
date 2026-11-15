@@ -33,6 +33,8 @@ async function request(path: string, options: RequestInit = {}) {
     );
   }
 
+  if (response.status === 204) return null;
+
   if (!data) {
     throw new Error('The server returned an unexpected response.');
   }
@@ -46,7 +48,6 @@ export async function getProfiles(): Promise<UserProfile[]> {
 }
 
 export async function createProfile(
-  displayName: string,
   mode: ProfileMode,
 ): Promise<UserProfile> {
   const { csrfToken } = await request('/api/auth/csrf');
@@ -62,8 +63,7 @@ export async function createProfile(
       'X-CSRF-Token': csrfToken,
     },
     body: JSON.stringify({
-      displayName: displayName.trim(),
-      mode,
+      mode
     }),
   });
 
@@ -112,9 +112,83 @@ export async function addProfileInterest(
   return data.interest;
 }
 
+export async function removeProfileInterest(
+  profileId: string,
+  interestId: string,
+): Promise<void> {
+  const { csrfToken } = await request('/api/auth/csrf');
+
+  if (typeof csrfToken !== 'string') {
+    throw new Error('Unable to prepare the request. Please try again.');
+  }
+
+  await request(
+    `/api/profiles/${encodeURIComponent(profileId)}/interests/${encodeURIComponent(interestId)}`,
+    {
+      method: 'DELETE',
+      headers: {
+        'X-CSRF-Token': csrfToken,
+      },
+    },
+  );
+}
+
+export async function addProfileMovie(
+  profileId: string,
+  externalId: string,
+): Promise<SavedInterest> {
+  const { csrfToken } = await request('/api/auth/csrf');
+
+  if (typeof csrfToken !== 'string') {
+    throw new Error('Unable to prepare the request. Please try again.');
+  }
+
+  const data = await request(
+    `/api/profiles/${encodeURIComponent(profileId)}/interests/movie`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': csrfToken,
+      },
+      body: JSON.stringify({ externalId }),
+    },
+  );
+
+  return data.interest;
+}
+
+export async function addProfileBook(
+  profileId: string,
+  externalId: string,
+): Promise<SavedInterest> {
+  const { csrfToken } = await request('/api/auth/csrf');
+
+  if (typeof csrfToken !== 'string') {
+    throw new Error('Unable to prepare the request. Please try again.');
+  }
+
+  const data = await request(
+    `/api/profiles/${encodeURIComponent(profileId)}/interests/book`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': csrfToken,
+      },
+      body: JSON.stringify({ externalId }),
+    },
+  );
+
+  return data.interest;
+}
+
 export type Gender = 'man' | 'woman' | 'other';
 
 export interface AccountDetails {
+  email: string;
+  displayName: string | null;
+  phoneNumber: string | null;
   gender: Gender | null;
 }
 
@@ -123,8 +197,14 @@ export async function getAccountDetails(): Promise<AccountDetails> {
   return data.details;
 }
 
+export interface SaveAccountDetailsInput {
+  gender: Gender;
+  displayName?: string;
+  phoneNumber?: string;
+}
+
 export async function saveAccountDetails(
-  gender: Gender,
+  input: Gender | SaveAccountDetailsInput,
 ): Promise<AccountDetails> {
   const { csrfToken } = await request('/api/auth/csrf');
 
@@ -132,13 +212,17 @@ export async function saveAccountDetails(
     throw new Error('Unable to prepare the request. Please try again.');
   }
 
+  const details = typeof input === 'string'
+    ? { gender: input }
+    : input;
+
   const data = await request('/api/profiles/details', {
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
       'X-CSRF-Token': csrfToken,
     },
-    body: JSON.stringify({ gender }),
+    body: JSON.stringify(details),
   });
 
   return data.details;
@@ -153,6 +237,8 @@ export interface DiscoveryCandidate {
   includedBy: 'threshold' | 'interest_override';
   matchedOverrides: string[];
   sharedInterests: string[];
+  bio: string;
+  photoUrl: string | null;
 }
 
 export interface DiscoveryResponse {
@@ -167,5 +253,228 @@ export async function getDiscovery(
 ): Promise<DiscoveryResponse> {
   return request(
     `/api/profiles/${encodeURIComponent(profileId)}/discovery?minimum=${minimum}`,
+  );
+}
+
+export interface ProfileDecisionResult {
+  matched: boolean;
+  matchId?: string | null;
+  skipped?: boolean;
+}
+
+export async function saveProfileDecision(
+  profileId: string,
+  targetProfileId: string,
+  decision: 'connect' | 'skip',
+): Promise<ProfileDecisionResult> {
+  const { csrfToken } = await request('/api/auth/csrf');
+
+  if (typeof csrfToken !== 'string') {
+    throw new Error('Unable to prepare the request. Please try again.');
+  }
+
+  return request(
+    `/api/profiles/${encodeURIComponent(profileId)}/decision`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': csrfToken,
+      },
+      body: JSON.stringify({ targetProfileId, decision }),
+    },
+  );
+}
+
+export interface ProfileMatch {
+  matchId: string;
+  profileId: string;
+  displayName: string;
+  mode: ProfileMode;
+  matchedAt: string;
+}
+
+export async function getProfileMatches(
+  profileId: string,
+): Promise<ProfileMatch[]> {
+  const data = await request(
+    `/api/profiles/${encodeURIComponent(profileId)}/matches`,
+  );
+
+  return data.matches;
+}
+
+export interface ChatMessage {
+  id: string;
+  senderProfileId: string;
+  clientMessageId: string;
+  body: string;
+  createdAt: string;
+}
+
+export interface MessageHistory {
+  myProfileId: string;
+  messages: ChatMessage[];
+  hasMore: boolean;
+  nextCursor: string;
+}
+
+export async function getMatchMessages(
+  matchId: string,
+  after = '0',
+): Promise<MessageHistory> {
+  return request(
+    `/api/matches/${encodeURIComponent(matchId)}/messages` +
+      `?after=${encodeURIComponent(after)}`,
+  );
+}
+
+export async function sendMatchMessage(
+  matchId: string,
+  body: string,
+  clientMessageId: string,
+): Promise<ChatMessage> {
+  const { csrfToken } = await request('/api/auth/csrf');
+
+  if (typeof csrfToken !== 'string') {
+    throw new Error('Unable to prepare the request. Please try again.');
+  }
+
+  const data = await request(
+    `/api/matches/${encodeURIComponent(matchId)}/messages`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': csrfToken,
+      },
+      body: JSON.stringify({
+        body,
+        clientMessageId,
+      }),
+    },
+  );
+
+  return data.message;
+}
+
+export interface ProfileConversation {
+  matchId: string;
+  profileId: string;
+  displayName: string;
+  mode: ProfileMode;
+  lastMessage: string;
+  lastMessageAt: string;
+  lastSenderProfileId: string;
+}
+
+export async function getProfileConversations(
+  profileId: string,
+): Promise<ProfileConversation[]> {
+  const data = await request(
+    `/api/profiles/${encodeURIComponent(profileId)}/conversations`,
+  );
+
+  return data.conversations;
+}
+
+export async function unmatchProfile(matchId: string): Promise<void> {
+  const { csrfToken } = await request('/api/auth/csrf');
+
+  if (typeof csrfToken !== 'string') {
+    throw new Error('Unable to prepare the request. Please try again.');
+  }
+
+  await request(
+    `/api/matches/${encodeURIComponent(matchId)}/unmatch`,
+    {
+      method: 'POST',
+      headers: {
+        'X-CSRF-Token': csrfToken,
+      },
+    },
+  );
+}
+
+export async function blockMatchedUser(matchId: string): Promise<void> {
+  const { csrfToken } = await request('/api/auth/csrf');
+
+  if (typeof csrfToken !== 'string') {
+    throw new Error('Unable to prepare the request. Please try again.');
+  }
+
+  await request(
+    `/api/matches/${encodeURIComponent(matchId)}/block`,
+    {
+      method: 'POST',
+      headers: {
+        'X-CSRF-Token': csrfToken,
+      },
+    },
+  );
+}
+
+export interface ProfilePhoto {
+  id: string;
+  position: number;
+  url: string;
+}
+
+export async function getProfilePhotos(
+  profileId: string,
+): Promise<ProfilePhoto[]> {
+  const data = await request(
+    `/api/profiles/${encodeURIComponent(profileId)}/photos`,
+  );
+
+  return data.photos;
+}
+
+export async function uploadProfilePhoto(
+  profileId: string,
+  file: File,
+): Promise<ProfilePhoto> {
+  const { csrfToken } = await request('/api/auth/csrf');
+
+  if (typeof csrfToken !== 'string') {
+    throw new Error('Unable to prepare the request. Please try again.');
+  }
+
+  const form = new FormData();
+  form.append('photo', file);
+
+  const data = await request(
+    `/api/profiles/${encodeURIComponent(profileId)}/photos`,
+    {
+      method: 'POST',
+      headers: {
+        'X-CSRF-Token': csrfToken,
+      },
+      body: form,
+    },
+  );
+
+  return data.photo;
+}
+
+export async function deleteProfilePhoto(
+  profileId: string,
+  photoId: string,
+): Promise<void> {
+  const { csrfToken } = await request('/api/auth/csrf');
+
+  if (typeof csrfToken !== 'string') {
+    throw new Error('Unable to prepare the request. Please try again.');
+  }
+
+  await request(
+    `/api/profiles/${encodeURIComponent(profileId)}/photos/` +
+      encodeURIComponent(photoId),
+    {
+      method: 'DELETE',
+      headers: {
+        'X-CSRF-Token': csrfToken,
+      },
+    },
   );
 }

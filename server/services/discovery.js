@@ -105,7 +105,7 @@ async function discoverProfiles(db, profileId, options = {}) {
     [profileId],
   );
   if (!viewers.length) throw new Error('Profile does not exist.');
-  const [ids] = await db.execute(
+    const [ids] = await db.execute(
     `SELECT p.id FROM profiles p
      WHERE p.id = ? OR (
        p.mode = ? AND p.is_active = 1 AND p.user_id <> ?
@@ -119,6 +119,15 @@ async function discoverProfiles(db, profileId, options = {}) {
          WHERE s.profile_id = ? AND s.skipped_profile_id = p.id
            AND s.expires_at > UTC_TIMESTAMP(6)
        )
+       AND NOT EXISTS (
+         SELECT 1 FROM profile_connections c
+         WHERE c.profile_id = ? AND c.target_profile_id = p.id
+       )
+       AND NOT EXISTS (
+         SELECT 1 FROM profile_matches m
+         WHERE m.profile_low_id = LEAST(?, p.id)
+           AND m.profile_high_id = GREATEST(?, p.id)
+       )
      )`,
     [
       profileId,
@@ -126,6 +135,9 @@ async function discoverProfiles(db, profileId, options = {}) {
       viewers[0].user_id,
       viewers[0].user_id,
       viewers[0].user_id,
+      profileId,
+      profileId,
+      profileId,
       profileId,
     ],
   );
@@ -177,6 +189,10 @@ async function discoverProfiles(db, profileId, options = {}) {
 
       return {
         ...match,
+        bio: candidate.bio ?? '',
+        photoUrl: candidate.main_photo_id
+          ? `/api/photos/${candidate.main_photo_id}`
+          : null,
         sharedInterests: candidate.selectedSlugs
           .filter((slug) => viewerInterests.has(slug))
           .map((slug) => names.get(slug) ?? slug),
