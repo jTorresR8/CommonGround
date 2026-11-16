@@ -1,11 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import {
   getProfiles,
-  getDiscovery,
-  saveProfileDecision,
-  type UserProfile,
-  type DiscoveryResponse,
   getProfileMatches,
   type ProfileMatch,
   getProfileConversations,
@@ -14,7 +10,6 @@ import {
   blockMatchedUser,
 } from '../api/profileService';
 import type { User } from '../App';
-import MatchCard from '../components/MatchCard';
 import ChatPanel from '../components/ChatPanel';
 import { io } from 'socket.io-client';
 
@@ -22,30 +17,57 @@ interface DashboardProps {
   user: User;
 }
 
-interface DiscoveryState {
-  profileId: string;
-  minimum: number;
-  data?: DiscoveryResponse;
-  error?: string;
+const MOCK_MATCHES: ProfileMatch[] = [
+  {
+    matchId: 'mock-match-riley',
+    profileId: 'mock-friends-1',
+    displayName: 'Riley',
+    mode: 'friends',
+    matchedAt: '2026-01-01T12:00:00.000Z',
+  },
+  {
+    matchId: 'mock-match-maya',
+    profileId: 'mock-dating-1',
+    displayName: 'Maya',
+    mode: 'dating',
+    matchedAt: '2026-01-02T12:00:00.000Z',
+  },
+];
+
+const MOCK_CONVERSATIONS: ProfileConversation[] = [
+  {
+    matchId: 'mock-match-riley',
+    profileId: 'mock-friends-1',
+    displayName: 'Riley',
+    mode: 'friends',
+    lastMessage: 'Hey! I’m Riley. We should compare interests sometime.',
+    lastMessageAt: '2026-01-01T12:00:00.000Z',
+    lastSenderProfileId: 'mock-friends-1',
+  },
+  {
+    matchId: 'mock-match-maya',
+    profileId: 'mock-dating-1',
+    displayName: 'Maya',
+    mode: 'dating',
+    lastMessage: 'Coffee and live music are a great combination.',
+    lastMessageAt: '2026-01-02T12:00:00.000Z',
+    lastSenderProfileId: 'mock-dating-1',
+  },
+];
+
+function isMockMatch(matchId: string) {
+  return matchId.startsWith('mock-match-');
 }
 
 export default function MemberDashboard({ user }: DashboardProps) {
-  const [discovery, setDiscovery] = useState<DiscoveryState | null>(null);
-  const [panel, setPanel] = useState<'matches' | 'messages'>('messages');
-  const [profiles, setProfiles] = useState<UserProfile[]>([]);
+  const navigate = useNavigate();
   const [profileId, setProfileId] = useState('');
-  const [profilesLoading, setProfilesLoading] = useState(true);
-  const [profileError, setProfileError] = useState('');
-  const [decisionSaving, setDecisionSaving] = useState(false);
-  const [decisionError, setDecisionError] = useState('');
-  const [decisionMessage, setDecisionMessage] = useState('');
   const [matchesState, setMatchesState] = useState<{
     profileId: string;
     data?: ProfileMatch[];
     error?: string;
   } | null>(null);
   const [matchesRefresh, setMatchesRefresh] = useState(0);
-  const [minScore, setMinScore] = useState(50);
   const [selectedChat, setSelectedChat] = useState<{
     matchId: string;
     name: string;
@@ -68,8 +90,6 @@ export default function MemberDashboard({ user }: DashboardProps) {
   const [matchActionMessage, setMatchActionMessage] = useState('');
 
   const [blocking, setBlocking] = useState(false);
-  const [discoveryRefresh, setDiscoveryRefresh] = useState(0);
-
 
   useEffect(() => {
     let disposed = false;
@@ -78,7 +98,7 @@ export default function MemberDashboard({ user }: DashboardProps) {
       autoConnect: false,
       withCredentials: true,
       transports: ['websocket'],
-      auth: (callback) => {
+      auth: (callback: (data: { csrfToken: string }) => void) => {
         void fetch('/api/auth/csrf', {
           credentials: 'include',
           cache: 'no-store',
@@ -121,11 +141,6 @@ export default function MemberDashboard({ user }: DashboardProps) {
 
     socket.on('messages:changed', refreshMessages);
 
-    socket.on('relationships:changed', () => {
-      setDiscovery(null);
-      setDiscoveryRefresh((current) => current + 1);
-    });
-
     socket.connect();
 
     return () => {
@@ -137,59 +152,26 @@ export default function MemberDashboard({ user }: DashboardProps) {
 
   useEffect(() => {
     let cancelled = false;
-    async function loadProfiles() {
+    async function loadProfile() {
       try {
         const data = await getProfiles();
         if (!cancelled) {
-          setProfiles(data);
-          setProfileId(data[0]?.id ?? '');
+          if (data.length === 0) {
+            navigate('/onboarding', { replace: true });
+            return;
+          }
+          setProfileId(data[0].id);
         }
-      } catch (error) {
-        if (!cancelled) setProfileError(
-          error instanceof Error ? error.message : 'Unable to load profiles.',
-        );
-      } finally {
-        if (!cancelled) setProfilesLoading(false);
-      }
-    }
-    void loadProfiles();
-    return () => { cancelled = true; };
-  }, []);
-
-  useEffect(() => {
-    if (!profileId) return;
-
-    let cancelled = false;
-
-    async function loadDiscovery() {
-      try {
-        const data = await getDiscovery(profileId, minScore);
-
-        if (!cancelled) {
-          setDiscovery({ profileId, minimum: minScore, data });
-        }
-      } catch (error) {
-        if (!cancelled) {
-          setDiscovery({
-            profileId,
-            minimum: minScore,
-            error: error instanceof Error
-              ? error.message
-              : 'Unable to load recommendations.',
-          });
-        }
+      } catch {
+        if (!cancelled) setProfileId('');
       }
     }
 
-    const timeout = window.setTimeout(() => {
-      void loadDiscovery();
-    }, 250);
-
+    void loadProfile();
     return () => {
       cancelled = true;
-      window.clearTimeout(timeout);
     };
-  }, [profileId, minScore, discoveryRefresh]);
+  }, [navigate]);
 
     useEffect(() => {
     if (!profileId) return;
@@ -201,16 +183,11 @@ export default function MemberDashboard({ user }: DashboardProps) {
         const data = await getProfileMatches(profileId);
 
         if (!cancelled) {
-          setMatchesState({ profileId, data });
+          setMatchesState({ profileId, data: [...MOCK_MATCHES, ...data] });
         }
       } catch (error) {
         if (!cancelled) {
-          setMatchesState({
-            profileId,
-            error: error instanceof Error
-              ? error.message
-              : 'Unable to load matches.',
-          });
+          setMatchesState({ profileId, data: MOCK_MATCHES });
         }
       }
     }
@@ -228,7 +205,7 @@ export default function MemberDashboard({ user }: DashboardProps) {
       : undefined;
 
     useEffect(() => {
-    if (!profileId || panel !== 'messages') return;
+    if (!profileId) return;
 
     let cancelled = false;
 
@@ -237,16 +214,14 @@ export default function MemberDashboard({ user }: DashboardProps) {
         const data = await getProfileConversations(profileId);
 
         if (!cancelled) {
-          setConversationsState({ profileId, data });
+          setConversationsState({
+            profileId,
+            data: [...MOCK_CONVERSATIONS, ...data],
+          });
         }
       } catch (error) {
         if (!cancelled) {
-          setConversationsState({
-            profileId,
-            error: error instanceof Error
-              ? error.message
-              : 'Unable to load conversations.',
-          });
+          setConversationsState({ profileId, data: MOCK_CONVERSATIONS });
         }
       }
     }
@@ -256,85 +231,12 @@ export default function MemberDashboard({ user }: DashboardProps) {
     return () => {
       cancelled = true;
     };
-  }, [profileId, panel, conversationsRefresh]);
+  }, [profileId, conversationsRefresh]);
 
   const currentConversations =
     conversationsState?.profileId === profileId
       ? conversationsState
       : undefined;
-
-  // Only display results belonging to the selected profile.
-    const currentDiscovery =
-    discovery?.profileId === profileId &&
-    discovery.minimum === minScore
-      ? discovery
-      : undefined;
-
-    async function handleDecision(
-    targetProfileId: string,
-    decision: 'connect' | 'skip',
-  ) {
-    if (decisionSaving || !profileId) return;
-
-    const sourceProfileId = profileId;
-
-    setDecisionSaving(true);
-    setDecisionError('');
-    setDecisionMessage('');
-
-    try {
-      const result = await saveProfileDecision(
-        sourceProfileId,
-        targetProfileId,
-        decision,
-      );
-
-            if (result.matched) {
-        setMatchesRefresh((current) => current + 1);
-        setPanel('matches');
-      }
-
-      setDiscovery((current) => {
-        if (
-          current?.profileId !== sourceProfileId ||
-          !current.data
-        ) {
-          return current;
-        }
-
-        const results = current.data.results.filter(
-          (candidate) => candidate.profileId !== targetProfileId,
-        );
-
-        const removed = current.data.results.length - results.length;
-
-        return {
-          ...current,
-          data: {
-            ...current.data,
-            results,
-            total: Math.max(0, current.data.total - removed),
-          },
-        };
-      });
-
-      setDecisionMessage(
-        result.matched
-          ? "It's a match! You both chose Connect."
-          : decision === 'connect'
-            ? 'Connection saved. A match forms if they connect too.'
-            : 'Profile skipped for seven days.',
-      );
-    } catch (error) {
-      setDecisionError(
-        error instanceof Error
-          ? error.message
-          : 'Unable to save your choice.',
-      );
-    } finally {
-      setDecisionSaving(false);
-    }
-  }    
 
   async function handleUnmatch(matchId: string, name: string) {
     if (unmatching || blocking) return;
@@ -351,6 +253,30 @@ export default function MemberDashboard({ user }: DashboardProps) {
     setMatchActionMessage('');
 
     try {
+      if (isMockMatch(matchId)) {
+        setMatchesState((current) =>
+          current?.data
+            ? {
+                ...current,
+                data: current.data.filter((match) => match.matchId !== matchId),
+              }
+            : current,
+        );
+        setConversationsState((current) =>
+          current?.data
+            ? {
+                ...current,
+                data: current.data.filter(
+                  (conversation) => conversation.matchId !== matchId,
+                ),
+              }
+            : current,
+        );
+        setSelectedChat(null);
+        setMatchActionMessage(`You unmatched with ${name}.`);
+        return;
+      }
+
       await unmatchProfile(matchId);
 
       setSelectedChat((current) =>
@@ -408,16 +334,38 @@ export default function MemberDashboard({ user }: DashboardProps) {
     setMatchActionMessage('');
 
     try {
+      if (isMockMatch(matchId)) {
+        setSelectedChat(null);
+        setMatchesState((current) =>
+          current?.data
+            ? {
+                ...current,
+                data: current.data.filter((match) => match.matchId !== matchId),
+              }
+            : current,
+        );
+        setConversationsState((current) =>
+          current?.data
+            ? {
+                ...current,
+                data: current.data.filter(
+                  (conversation) => conversation.matchId !== matchId,
+                ),
+              }
+            : current,
+        );
+        setMatchActionMessage(`You blocked ${name} across all modes.`);
+        return;
+      }
+
       await blockMatchedUser(matchId);
 
       setSelectedChat(null);
       setMatchesState(null);
       setConversationsState(null);
-      setDiscovery(null);
 
       setMatchesRefresh((current) => current + 1);
       setConversationsRefresh((current) => current + 1);
-      setDiscoveryRefresh((current) => current + 1);
 
       setMatchActionMessage(`You blocked ${name} across all modes.`);
     } catch (error) {
@@ -432,34 +380,29 @@ export default function MemberDashboard({ user }: DashboardProps) {
   }
 
   return (
-    <div style={{ padding: '20px', display: 'flex', gap: '40px', flexWrap: 'wrap' }}>
-      <div style={{ flex: '1 1 400px', maxWidth: '600px' }}>
+    <div className="dashboard-page">
+      <header className="dashboard-hero">
+        <p className="profile-eyebrow">Your space</p>
         <h2>Member Dashboard</h2>
-        <p>Welcome, {user.email || 'Member'}!</p>
-        <section aria-label="Matches and messages" style={{ border: '1px solid #ccc', padding: '20px', borderRadius: '8px', minHeight: '350px' }}>
-          <div style={{ display: 'flex', gap: '12px' }}>
-            <button type="button" aria-pressed={panel === 'matches'} onClick={() => setPanel('matches')}>Matches</button>
-            <button type="button" aria-pressed={panel === 'messages'} onClick={() => setPanel('messages')}>Messages</button>
+        <p>Welcome back, {user.email || 'Member'}.</p>
+      </header>
+      <div className="dashboard-layout">
+        <section className="dashboard-panel dashboard-activity" aria-label="Matches">
+          <div className="dashboard-section-heading">
+            <div>
+              <p className="profile-eyebrow">Stay connected</p>
+              <h3>Your matches</h3>
+            </div>
           </div>
-          <h3>{panel === 'matches' ? 'Your matches' : 'Your conversations'}</h3>
-                    <p role="status">
-            {liveConnected
-              ? 'Live messaging connected'
-              : 'Live messaging offline — use Refresh for updates'}
-          </p>
-
-                    {matchActionError && (
-            <p role="alert">{matchActionError}</p>
+          {matchActionError && (
+            <p className="dashboard-alert" role="alert">{matchActionError}</p>
           )}
-
           {matchActionMessage && (
-            <p role="status">{matchActionMessage}</p>
+            <p className="dashboard-success" role="status">{matchActionMessage}</p>
           )}
-
-                    {panel === 'matches' ? (
-            <>
               <button
                 type="button"
+                className="dashboard-action-button dashboard-refresh-button"
                 onClick={() =>
                   setMatchesRefresh((current) => current + 1)
                 }
@@ -475,19 +418,22 @@ export default function MemberDashboard({ user }: DashboardProps) {
               ) : currentMatches.error ? (
                 <p role="alert">{currentMatches.error}</p>
               ) : currentMatches.data?.length ? (
-                <ul style={{ listStyle: 'none', padding: 0 }}>
+                <ul className="dashboard-list">
                   {currentMatches.data.map((match) => (
                     <li
                       key={match.matchId}
-                      style={{
-                        padding: '16px',
-                        marginTop: '12px',
-                        border: '1px solid #ccc',
-                        borderRadius: '8px',
-                      }}
+                      className="dashboard-match-row"
                     >
-                      <strong>{match.displayName}</strong>
-                                            <button
+                      <div className="dashboard-match-photo dashboard-match-placeholder" aria-hidden="true">
+                        <span className="user-placeholder-icon" />
+                      </div>
+                      <div className="dashboard-match-content">
+                        <strong>{match.displayName}</strong>
+                        <p className="dashboard-match-meta">
+                          {match.mode.replaceAll('_', ' ')} · Mutual match
+                        </p>
+                        <div className="dashboard-match-actions">
+                          <button
                         type="button"
                         onClick={() => {
                           setSelectedChat({
@@ -495,12 +441,11 @@ export default function MemberDashboard({ user }: DashboardProps) {
                             name: match.displayName,
                             profileId,
                           });
-                          setPanel('messages');
                         }}
-                        style={{ marginLeft: '12px' }}
+                        className="dashboard-action-button"
                       >
                         Message
-                      </button>
+                          </button>
 
                         <button
                         type="button"
@@ -511,10 +456,10 @@ export default function MemberDashboard({ user }: DashboardProps) {
                             match.displayName,
                           )
                         }
-                        style={{ marginLeft: '12px' }}
+                        className="dashboard-action-button dashboard-danger-button"
                       >
                         {blocking ? 'Blocking…' : 'Block'}
-                      </button>
+                        </button>
 
                         <button
                         type="button"
@@ -525,13 +470,12 @@ export default function MemberDashboard({ user }: DashboardProps) {
                             match.displayName,
                           )
                         }
-                        style={{ marginLeft: '12px' }}
+                        className="dashboard-action-button dashboard-danger-button"
                       >
                         {unmatching ? 'Please wait…' : 'Unmatch'}
-                      </button>
-                      <p style={{ margin: '6px 0 0' }}>
-                        {match.mode.replaceAll('_', ' ')} · Mutual match
-                      </p>
+                        </button>
+                      </div>
+                      </div>
                     </li>
                   ))}
                 </ul>
@@ -541,11 +485,23 @@ export default function MemberDashboard({ user }: DashboardProps) {
                   your match will appear here.
                 </p>
               )}
-            </>
-          ) : (
-                                    <>
+        </section>
+
+        <section className="dashboard-panel dashboard-messages" aria-label="Messages">
+          <div className="dashboard-section-heading">
+            <div>
+              <p className="profile-eyebrow">Stay connected</p>
+              <h3>Your conversations</h3>
+            </div>
+          </div>
+          <p className={`dashboard-live-status${liveConnected ? ' connected' : ''}`} role="status">
+            {liveConnected
+              ? 'Live messaging connected'
+              : 'Live messaging offline — use Refresh for updates'}
+          </p>
               <button
                 type="button"
+                className="dashboard-action-button dashboard-refresh-button"
                 disabled={!profileId}
                 onClick={() =>
                   setConversationsRefresh((current) => current + 1)
@@ -561,7 +517,7 @@ export default function MemberDashboard({ user }: DashboardProps) {
               ) : currentConversations.error ? (
                 <p role="alert">{currentConversations.error}</p>
               ) : currentConversations.data?.length ? (
-                <ul style={{ listStyle: 'none', padding: 0 }}>
+                <ul className="dashboard-list">
                   {currentConversations.data.map((conversation) => (
                     <li key={conversation.matchId}>
                       <button
@@ -577,25 +533,11 @@ export default function MemberDashboard({ user }: DashboardProps) {
                             profileId,
                           });
                         }}
-                        style={{
-                          display: 'block',
-                          width: '100%',
-                          textAlign: 'left',
-                          padding: '12px',
-                          margin: '8px 0',
-                          border: '1px solid #ccc',
-                          borderRadius: '8px',
-                        }}
+                        className="dashboard-conversation-row"
                       >
                         <strong>{conversation.displayName}</strong>
                         <span
-                          style={{
-                            display: 'block',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                            maxWidth: '100%',
-                          }}
+                          className="dashboard-conversation-preview"
                         >
                           {conversation.lastSenderProfileId === profileId
                             ? 'You: '
@@ -618,109 +560,15 @@ export default function MemberDashboard({ user }: DashboardProps) {
                   key={`${profileId}:${selectedChat.matchId}`}
                   matchId={selectedChat.matchId}
                   name={selectedChat.name}
+                  mock={isMockMatch(selectedChat.matchId)}
                   onMessageSent={() =>
                     setConversationsRefresh((current) => current + 1)
                   }
                   liveRefresh={liveRefresh}
                 />
               )}
-            </>
-          )}
         </section>
       </div>
-
-      <section aria-labelledby="discovery-heading" style={{ flex: '1 1 400px', maxWidth: '500px', backgroundColor: '#f4f4f4', padding: '20px', borderRadius: '8px' }}>
-        <h3 id="discovery-heading">Discover Matches</h3>
-        {decisionError && <p role="alert">{decisionError}</p>}
-        {decisionMessage && <p role="status">{decisionMessage}</p>}
-        {profilesLoading ? (
-          <p role="status">Loading profiles…</p>
-        ) : profileError ? (
-          <p role="alert">{profileError}</p>
-        ) : profiles.length === 0 ? (
-          <p><Link to="/profile">Create a profile</Link> to get started.</p>
-        ) : (
-          <>
-            <label htmlFor="discovery-profile">Discover as:</label>
-            <select
-              id="discovery-profile"
-              value={profileId}
-              onChange={(event) => {
-                setDiscovery(null);
-                setProfileId(event.target.value)}}
-              style={{ display: 'block', width: '100%', padding: '8px', margin: '8px 0 16px' }}
-            >
-              {profiles.map((profile) => (
-                <option key={profile.id} value={profile.id}>
-                  {profile.displayName} — {profile.mode.replaceAll('_', ' ')}
-                </option>
-              ))}
-            </select>
-            <p><Link to="/profile">Manage interests and preferences</Link></p>
-                <div style={{ marginBottom: '20px' }}>
-              <label
-                htmlFor="minimum-compatibility"
-                style={{
-                  display: 'block',
-                  marginBottom: '8px',
-                  fontWeight: 'bold',
-                }}
-              >
-                Minimum Compatibility Score: {minScore}%
-              </label>
-
-              <input
-                id="minimum-compatibility"
-                type="range"
-                min={0}
-                max={100}
-                step={1}
-                value={minScore}
-                onChange={(event) => {
-                  setMinScore(Number(event.target.value));
-                }}
-                style={{ width: '100%', accentColor: '#007bff' }}
-              />
-            </div>
-                        {!currentDiscovery ? (
-              <p role="status">Finding profiles…</p>
-            ) : currentDiscovery.error ? (
-              <p role="alert">{currentDiscovery.error}</p>
-            ) : currentDiscovery.data ? (
-              <>
-                <p>
-                  {currentDiscovery.data.total} eligible profiles
-                </p>
-
-                {currentDiscovery.data.results.length === 0 ? (
-                  <p>No profiles to discover yet.</p>
-                ) : (
-                  currentDiscovery.data.results.slice(0, 1).map((match) => (
-                    <MatchCard
-                      key={match.profileId}
-                      name={match.displayName}
-                      score={match.score}
-                      sharedInterests={match.sharedInterests}
-                      disabled={decisionSaving}
-                      onConnect={() => void handleDecision(match.profileId, 'connect')}
-                      onSkip={() => void handleDecision(match.profileId, 'skip')}
-                      bio={match.bio}
-                      photoUrl={match.photoUrl}
-                    />
-                  ))
-                )}
-
-                {currentDiscovery.data.hasMore && (
-                  <p>
-                    Showing the first batch of recommendations.
-                    Additional results are available.
-                  </p>
-                )}
-              </>
-            ) : null}
-          </>
-        )}
-      </section>
     </div>
   );
 }

@@ -9,9 +9,8 @@ function Register() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isRegistered, setIsRegistered] = useState(false);
 
-  const handleRegister = async (e: SubmitEvent<HTMLFormElement>) => {
-    e.preventDefault();
-
+  const handleRegister = async (event: SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
     if (isSubmitting) return;
 
     setIsSubmitting(true);
@@ -20,9 +19,11 @@ function Register() {
     try {
       await register(email, password);
       setIsRegistered(true);
-    } catch (error) {
+    } catch (registerError) {
       setError(
-        error instanceof Error ? error.message : 'unable to create your account.'
+        registerError instanceof Error
+          ? registerError.message
+          : 'Unable to create your account.',
       );
     } finally {
       setIsSubmitting(false);
@@ -30,70 +31,67 @@ function Register() {
   };
 
   return (
-    <div style={{ padding: '20px', maxWidth: '300px', margin: '0 auto' }}>
-      <h2>Create Account</h2>
-
-      {isRegistered ? (
-        <div>
-          <p role = 'status'>Account created successfully! You can now sign in. </p>
-          <Link to="/login">Go to login</Link>
-          </div>
-          ) : (
-            <>
-      <form onSubmit={handleRegister} aria-busy={isSubmitting}>
-        <label htmlFor='register-email'>Email:</label>
-        <input
-          id='register-email'
-          name="email"
-          type="email"
-          autoComplete="username"
-          required
-          maxLength={254}
-          value={email}
-          onChange={(event) => setEmail(event.target.value)}
-          disabled={isSubmitting}
-          style={{ display: 'block',
-            margin: '10px 0',
-            width: '100%',
-            padding: '8px',
-            boxSizing: 'border-box'}}
-        />
-        <label htmlFor='register-password'>Password:</label>
-        <input
-          id="password"
-          name="password"
-          type="password"
-          autoComplete="new-password"
-          required
-          minLength={8}
-          maxLength={128}
-          aria-describedby="password-help"
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-          style={{ display: 'block',
-            margin: '10px 0',
-            width: '100%',
-            padding: '8px',
-            boxSizing: 'border-box'
-        }}
-        />
-        <p id="password-help">
-          Use at between 8 and 128 characters.
+    <section className="auth-page">
+      <div className="auth-panel">
+        <p className="profile-eyebrow">Join CommonGround</p>
+        <h2>Create your account</h2>
+        <p className="auth-intro">
+          Start building connections around the things you care about.
         </p>
 
-        {error && <p role='alert'>{error}</p>}
+        {isRegistered ? (
+          <div className="auth-success">
+            <p role="status">Account created successfully.</p>
+            <Link to="/login">Log in to continue</Link>
+          </div>
+        ) : (
+          <form className="auth-form" onSubmit={handleRegister} aria-busy={isSubmitting}>
+            <label htmlFor="register-email">Email</label>
+            <input
+              id="register-email"
+              name="email"
+              type="email"
+              autoComplete="username"
+              required
+              maxLength={254}
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              disabled={isSubmitting}
+            />
 
-        <button type="submit" disabled={isSubmitting}>
-          {isSubmitting ? 'Creating account...' : 'Create Account'}
-        </button>
-      </form>
+            <label htmlFor="register-password">Password</label>
+            <input
+              id="register-password"
+              name="password"
+              type="password"
+              autoComplete="new-password"
+              required
+              minLength={8}
+              maxLength={128}
+              aria-describedby="password-help"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              disabled={isSubmitting}
+            />
+            <p id="password-help" className="auth-help">
+              Use between 8 and 128 characters.
+            </p>
 
-      <p style={{ marginTop: '15px', fontSize: '14px' }}>
-        Already have an account? <Link to="/login">Login here</Link>
-      </p>
-      </>
-      )}
-    </div>
+            {error && <p className="auth-error" role="alert">{error}</p>}
+
+            <button type="submit" disabled={isSubmitting}>
+              {isSubmitting ? 'Creating account…' : 'Create account'}
+            </button>
+          </form>
+        )}
+
+        {!isRegistered && (
+          <p className="auth-footer">
+            Already have an account? <Link to="/login">Log in</Link>
+          </p>
+        )}
+      </div>
+    </section>
   );
 }
 

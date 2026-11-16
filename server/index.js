@@ -12,6 +12,7 @@ const createProfileRoutes = require('./routes/profiles');
 const createMessageRoutes = require('./routes/messages');
 const { createServer } = require('node:http');
 const { Server } = require('socket.io');
+const createAdminRoutes = require('./routes/admin');
 const createProfilePhotoRoutes = require('./routes/profile-photos');
 const createPhotoRoutes = require('./routes/photos');
 
@@ -37,6 +38,7 @@ const corsOptions = {
   credentials: true,
 };
 const app = express();
+app.set('trust proxy', 1);
 app.use(cors(corsOptions));
 app.use(express.json());
 app.use('/api/movies', movieRoutes);
@@ -73,6 +75,7 @@ async function startServer() {
 
   app.use(sessionMiddleware);
   app.use('/api/auth', createAuthRoutes(pool));
+  app.use('/api/admin', createAdminRoutes(pool));
   // Authentication and protected profile routes will go here.
 
   app.use('/api/profiles', createProfileRoutes(pool));

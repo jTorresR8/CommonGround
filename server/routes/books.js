@@ -92,8 +92,8 @@ router.get('/search', async (req, res) => {
           : [],
         firstPublishYear: book.first_publish_year ?? null,
         imageUrl: Number.isInteger(book.cover_i) && book.cover_i > 0
-    ? `https://covers.openlibrary.org/b/id/${book.cover_i}-M.jpg?default=false`
-    : null,
+          ? `https://covers.openlibrary.org/b/id/${book.cover_i}-M.jpg?default=false`
+          : null,
       }];
     });
 

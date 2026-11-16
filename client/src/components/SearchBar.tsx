@@ -16,16 +16,15 @@ export default function SearchBar({ onSearch, placeholder = 'Search...' }: Searc
   };
 
   return (
-    <form onSubmit={handleSubmit} style={{ display: 'flex', gap: '8px', marginBottom: '20px' }}>
-      <input 
+    <form className="profile-search-form" onSubmit={handleSubmit}>
+      <input
         type="text" 
         value={query} 
         onChange={(e) => setQuery(e.target.value)} 
         placeholder={placeholder}
         maxLength={200}
-        style={{ padding: '8px', flexGrow: 1, borderRadius: '4px', border: '1px solid #ccc' }}
       />
-      <button type="submit" style={{ padding: '8px 16px', borderRadius: '4px', cursor: 'pointer' }}>
+      <button type="submit">
         Search
       </button>
     </form>

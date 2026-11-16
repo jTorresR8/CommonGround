@@ -9,7 +9,6 @@ export interface UserProfile {
   mode: ProfileMode;
   displayName: string;
 }
-
 async function request(path: string, options: RequestInit = {}) {
   let response: Response;
 
@@ -68,6 +67,21 @@ export async function createProfile(
   });
 
   return data.profile;
+}
+
+export async function deleteProfile(profileId: string): Promise<void> {
+  const { csrfToken } = await request('/api/auth/csrf');
+
+  if (typeof csrfToken !== 'string') {
+    throw new Error('Unable to prepare the request. Please try again.');
+  }
+
+  await request(`/api/profiles/${encodeURIComponent(profileId)}`, {
+    method: 'DELETE',
+    headers: {
+      'X-CSRF-Token': csrfToken,
+    },
+  });
 }
 
 export interface SavedInterest {
@@ -189,6 +203,8 @@ export interface AccountDetails {
   email: string;
   displayName: string | null;
   phoneNumber: string | null;
+  profileEmail: string | null;
+  age: number | null;
   gender: Gender | null;
 }
 
@@ -201,6 +217,8 @@ export interface SaveAccountDetailsInput {
   gender: Gender;
   displayName?: string;
   phoneNumber?: string;
+  profileEmail?: string;
+  age?: number | null;
 }
 
 export async function saveAccountDetails(
@@ -238,7 +256,37 @@ export interface DiscoveryCandidate {
   matchedOverrides: string[];
   sharedInterests: string[];
   bio: string;
-  photoUrl: string | null;
+}
+
+export interface ProfilePhoto {
+  id: string;
+  position: number;
+  url: string;
+}
+
+export async function getProfilePhotos(profileId: string): Promise<ProfilePhoto[]> {
+  const data = await request(`/api/profiles/${encodeURIComponent(profileId)}/photos`);
+  return data.photos;
+}
+
+export async function uploadProfilePhoto(profileId: string, file: File): Promise<ProfilePhoto> {
+  const { csrfToken } = await request('/api/auth/csrf');
+  const form = new FormData();
+  form.append('photo', file);
+  const data = await request(`/api/profiles/${encodeURIComponent(profileId)}/photos`, {
+    method: 'POST',
+    headers: { 'X-CSRF-Token': csrfToken },
+    body: form,
+  });
+  return data.photo;
+}
+
+export async function deleteProfilePhoto(profileId: string, photoId: string): Promise<void> {
+  const { csrfToken } = await request('/api/auth/csrf');
+  await request(`/api/profiles/${encodeURIComponent(profileId)}/photos/${encodeURIComponent(photoId)}`, {
+    method: 'DELETE',
+    headers: { 'X-CSRF-Token': csrfToken },
+  });
 }
 
 export interface DiscoveryResponse {
@@ -284,6 +332,79 @@ export async function saveProfileDecision(
       body: JSON.stringify({ targetProfileId, decision }),
     },
   );
+}
+
+export async function reportProfile(
+  profileId: string,
+  reason: string,
+  comment: string,
+): Promise<void> {
+  const { csrfToken } = await request('/api/auth/csrf');
+  if (typeof csrfToken !== 'string') throw new Error('Unable to prepare the request. Please try again.');
+  await request(`/api/profiles/${encodeURIComponent(profileId)}/report`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
+    body: JSON.stringify({ reason, comment }),
+  });
+}
+
+export interface AdminAccount {
+  userId: string;
+  email: string;
+  profileId: string | null;
+  mode: ProfileMode | null;
+  displayName: string | null;
+}
+
+export interface AdminReport {
+  id: string;
+  profileId: string;
+  mode: ProfileMode;
+  displayName: string;
+  reporterEmail: string;
+  reason: string;
+  comment: string | null;
+  createdAt: string;
+}
+
+export interface AdminProfile {
+  profileId: string;
+  mode: ProfileMode;
+  displayName: string;
+  gender: string | null;
+  age: number | null;
+  bio: string | null;
+  email: string;
+  interests: string[];
+}
+
+async function adminMutation(path: string, method: 'DELETE') {
+  const { csrfToken } = await request('/api/auth/csrf');
+  if (typeof csrfToken !== 'string') throw new Error('Unable to prepare the request. Please try again.');
+  await request(path, { method, headers: { 'X-CSRF-Token': csrfToken } });
+}
+
+export async function getAdminAccounts(): Promise<AdminAccount[]> {
+  const data = await request('/api/admin/accounts');
+  return data.accounts;
+}
+
+export async function getAdminReports(): Promise<AdminReport[]> {
+  const data = await request('/api/admin/reports');
+  return data.reports;
+}
+
+export async function getAdminProfile(profileId: string): Promise<AdminProfile> {
+  const data = await request(`/api/admin/profiles/${encodeURIComponent(profileId)}`);
+  return data.profile;
+}
+
+export async function deleteAdminProfile(profileId: string): Promise<void> {
+  await adminMutation(`/api/admin/profiles/${encodeURIComponent(profileId)}`, 'DELETE');
+}
+
+export async function dismissAdminReport(reportId: string): Promise<void> {
+  await adminMutation(`/api/admin/reports/${encodeURIComponent(reportId)}`, 'DELETE');
 }
 
 export interface ProfileMatch {
@@ -407,71 +528,6 @@ export async function blockMatchedUser(matchId: string): Promise<void> {
     `/api/matches/${encodeURIComponent(matchId)}/block`,
     {
       method: 'POST',
-      headers: {
-        'X-CSRF-Token': csrfToken,
-      },
-    },
-  );
-}
-
-export interface ProfilePhoto {
-  id: string;
-  position: number;
-  url: string;
-}
-
-export async function getProfilePhotos(
-  profileId: string,
-): Promise<ProfilePhoto[]> {
-  const data = await request(
-    `/api/profiles/${encodeURIComponent(profileId)}/photos`,
-  );
-
-  return data.photos;
-}
-
-export async function uploadProfilePhoto(
-  profileId: string,
-  file: File,
-): Promise<ProfilePhoto> {
-  const { csrfToken } = await request('/api/auth/csrf');
-
-  if (typeof csrfToken !== 'string') {
-    throw new Error('Unable to prepare the request. Please try again.');
-  }
-
-  const form = new FormData();
-  form.append('photo', file);
-
-  const data = await request(
-    `/api/profiles/${encodeURIComponent(profileId)}/photos`,
-    {
-      method: 'POST',
-      headers: {
-        'X-CSRF-Token': csrfToken,
-      },
-      body: form,
-    },
-  );
-
-  return data.photo;
-}
-
-export async function deleteProfilePhoto(
-  profileId: string,
-  photoId: string,
-): Promise<void> {
-  const { csrfToken } = await request('/api/auth/csrf');
-
-  if (typeof csrfToken !== 'string') {
-    throw new Error('Unable to prepare the request. Please try again.');
-  }
-
-  await request(
-    `/api/profiles/${encodeURIComponent(profileId)}/photos/` +
-      encodeURIComponent(photoId),
-    {
-      method: 'DELETE',
       headers: {
         'X-CSRF-Token': csrfToken,
       },

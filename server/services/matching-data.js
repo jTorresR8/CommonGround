@@ -60,14 +60,7 @@ async function loadMatchingProfiles(db, ids) {
        COALESCE(d.display_name, p.display_name) AS display_name,
               p.mode,
        p.is_active,
-       p.bio,
-       (
-         SELECT CAST(photo.id AS CHAR)
-         FROM profile_photos photo
-         WHERE photo.profile_id = p.id
-         ORDER BY photo.position
-         LIMIT 1
-       ) AS main_photo_id
+       p.bio
      FROM profiles p
      LEFT JOIN user_details d ON d.user_id = p.user_id
      WHERE p.id IN (${placeholders})`,

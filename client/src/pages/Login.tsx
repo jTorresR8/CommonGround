@@ -1,6 +1,6 @@
 import { useState, type SubmitEvent } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
-import {login, type User } from '../api/authService';
+import { Link, useNavigate } from 'react-router-dom';
+import { adminLogin, login, type User } from '../api/authService';
 
 interface LoginProps {
   setUser: (user: User) => void;
@@ -11,86 +11,89 @@ function Login({ setUser }: LoginProps) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isAdminLogin, setIsAdminLogin] = useState(false);
   const navigate = useNavigate();
 
   const handleLogin = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-
     if (isSubmitting) return;
 
     setIsSubmitting(true);
     setError('');
 
     try {
-      const user = await login(email, password);
+      const user = isAdminLogin
+        ? await adminLogin(email, password)
+        : await login(email, password);
       setPassword('');
       setUser(user);
-      navigate(user.role === 'admin' ? '/admin' : '/dashboard', {
-        replace: true,
-      });
-    } catch (error) {
-      setError (
-        error instanceof Error ? error.message : 'unable to sign in',
+      navigate(user.role === 'admin' ? '/admin' : '/onboarding', { replace: true });
+    } catch (loginError) {
+      setError(
+        loginError instanceof Error ? loginError.message : 'Unable to sign in.',
       );
-      } finally {
-        setIsSubmitting(false);
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   return (
-    <div style={{ padding: '20px', maxWidth: '300px', margin: '0 auto' }}>
-      <h2>Login</h2>
-      <form onSubmit={handleLogin} aria-busy={isSubmitting}>
-        <label htmlFor='login-email'>Email:</label>
-      <input
-        id='login-email'
-        name="email"
-        type="email"
-        autoComplete="username"
-        required
-        maxLength={254}
-        value={email}
-        onChange = {(event) => setEmail(event.target.value)}
-        disabled={isSubmitting}
-        style={{ display: 'block',
-          margin: '10px 0',
-          width: '100%',
-          padding: '8px',
-          boxSizing: 'border-box'
-        }}
-      />
+    <section className="auth-page">
+      <div className="auth-panel">
+        <button
+          type="button"
+          className="auth-admin-toggle"
+          onClick={() => {
+            setIsAdminLogin((current) => !current);
+            setError('');
+          }}
+        >
+          {isAdminLogin ? 'Member' : 'Admin'}
+        </button>
+        <p className="profile-eyebrow">Welcome back</p>
+        <h2>{isAdminLogin ? 'Admin log in' : 'Log in to CommonGround'}</h2>
+        <p className="auth-intro">
+          Continue finding the people and communities you connect with.
+        </p>
+        <form className="auth-form" onSubmit={handleLogin} aria-busy={isSubmitting}>
+          <label htmlFor="login-email">{isAdminLogin ? 'Admin email' : 'Email'}</label>
+          <input
+            id="login-email"
+            name="email"
+            type="email"
+            autoComplete="username"
+            required
+            maxLength={254}
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            disabled={isSubmitting}
+          />
 
-      <label htmlFor='login-password'>Password:</label>
-      <input
-        id='login-password'
-        name="password"
-        type="password"
-        autoComplete="current-password"
-        required
-        maxLength={128}
-        value={password}
-        onChange={(event) => setPassword(event.target.value)}
-        disabled={isSubmitting}
-        style={{ display: 'block',
-          margin: '10px 0',
-          width: '100%',
-          padding: '8px',
-          boxSizing: 'border-box'
-        }}
-      />
+          <label htmlFor="login-password">Password</label>
+          <input
+            id="login-password"
+            name="password"
+            type="password"
+            autoComplete="current-password"
+            required
+            maxLength={128}
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            disabled={isSubmitting}
+          />
 
-      {error && <p role='alert'>{error} </p>}
+          {error && <p className="auth-error" role="alert">{error}</p>}
 
-      <button type="submit" disabled={isSubmitting}>
-        {isSubmitting ? 'Signing in...' : 'sign in'}
-      </button>
+          <button type="submit" disabled={isSubmitting}>
+            {isSubmitting ? 'Signing in…' : isAdminLogin ? 'Admin log in' : 'Log in'}
+          </button>
+        </form>
 
-      </form>
-
-      <p style={{ marginTop: '15px', fontSize: '14px' }}>
-        Don't have an account? <Link to="/register">Register here</Link>
-      </p>
-    </div>
+        <p className="auth-footer">
+          Don&apos;t have an account? <Link to="/register">Create one</Link>
+        </p>
+      </div>
+    </section>
   );
 }
 

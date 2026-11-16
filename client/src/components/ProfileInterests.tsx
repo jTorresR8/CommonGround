@@ -31,7 +31,15 @@ interface SearchResult {
   imageUrl?: string | null;
 }
 
-export default function ProfileInterests() {
+interface ProfileInterestsProps {
+  selectedProfileId?: string;
+  onInterestsChanged?: () => void;
+}
+
+export default function ProfileInterests({
+  selectedProfileId,
+  onInterestsChanged,
+}: ProfileInterestsProps = {}) {
   const [results, setResults] = useState<SearchResult[]>([]);
   const [error, setError] = useState('');
   const [searchType, setSearchType] = useState('interests');
@@ -50,7 +58,7 @@ export default function ProfileInterests() {
         const data = await getProfiles();
         if (!cancelled) {
           setProfiles(data);
-          setProfileId(data[0]?.id || '');
+          setProfileId(selectedProfileId ?? data[0]?.id ?? '');
           setInterestsLoading(data.length > 0);
         }
       } catch (error) {
@@ -63,14 +71,15 @@ export default function ProfileInterests() {
     }
     void loadProfiles();
     return () => { cancelled = true; };
-  }, []);
+  }, [selectedProfileId]);
 
   useEffect(() => {
-    if (!profileId) return;
+    const activeProfileId = selectedProfileId ?? profileId;
+    if (!activeProfileId) return;
     let cancelled = false;
     async function loadInterests() {
       try {
-        const interests = await getProfileInterests(profileId);
+        const interests = await getProfileInterests(activeProfileId);
         if (!cancelled) setSavedSelections(interests);
       } catch (error) {
         if (!cancelled) setProfileError(
@@ -82,7 +91,7 @@ export default function ProfileInterests() {
     }
     void loadInterests();
     return () => { cancelled = true; };
-  }, [profileId]);
+  }, [profileId, selectedProfileId]);
 
 
   const handleSearch = async (query: string) => {
@@ -103,7 +112,8 @@ export default function ProfileInterests() {
 
   const handleAddToProfile = async (item: SearchResult) => {
     if (isSaving || interestsLoading || profilesLoading) return;
-    if (!profileId) {
+    const activeProfileId = selectedProfileId ?? profileId;
+    if (!activeProfileId) {
       setProfileError('Create and select a profile first.');
       return;
     }
@@ -128,14 +138,15 @@ export default function ProfileInterests() {
     setIsSaving(true);
     try {
       const interest = isMovie
-        ? await addProfileMovie(profileId, item.externalId!)
+        ? await addProfileMovie(activeProfileId, item.externalId!)
         : isBook
-          ? await addProfileBook(profileId, item.externalId!)
-          : await addProfileInterest(profileId, item.id!);
+          ? await addProfileBook(activeProfileId, item.externalId!)
+          : await addProfileInterest(activeProfileId, item.id!);
       setSavedSelections((current) =>
         current.some((saved) => saved.id === interest.id)
           ? current : [...current, interest],
       );
+      onInterestsChanged?.();
     } catch (error) {
       setProfileError(error instanceof Error ? error.message : 'Unable to save interest.');
     } finally {
@@ -144,17 +155,19 @@ export default function ProfileInterests() {
   };
 
   const handleRemoveInterest = async (item: SearchResult) => {
-    if (!profileId || !item.id || isSaving || interestsLoading) return;
+    const activeProfileId = selectedProfileId ?? profileId;
+    if (!activeProfileId || !item.id || isSaving || interestsLoading) return;
 
     setProfileError('');
     setIsSaving(true);
 
     try {
-      await removeProfileInterest(profileId, item.id);
+      await removeProfileInterest(activeProfileId, item.id);
 
       setSavedSelections((current) =>
         current.filter((saved) => saved.id !== item.id),
       );
+      onInterestsChanged?.();
     } catch (error) {
       setProfileError(
         error instanceof Error
@@ -167,35 +180,43 @@ export default function ProfileInterests() {
   };
 
   return (
-    <div style={{ padding: '20px', display: 'flex', gap: '40px', flexWrap: 'wrap' }}>
-
-      <div style={{ flex: '1 1 400px', maxWidth: '600px' }}>
-        <h2>Manage interests</h2>
+    <section className="profile-interests">
+      <div className="profile-interests-panel profile-interests-search">
+        <div className="profile-interests-heading">
+          <div>
+            <p className="profile-eyebrow">Personalize your profile</p>
+            <h2>Manage interests</h2>
+            <p>Find the things you enjoy and add them to your profile.</p>
+          </div>
+        </div>
         {profilesLoading ? (
           <p role="status">Loading profiles…</p>
         ) : profiles.length === 0 ? (
           <p><Link to="/profile">Create a profile</Link> to save interests.</p>
         ) : (
-          <div style={{ marginBottom: '16px' }}>
-            <label htmlFor="active-profile">Save interests to:</label>
-            <select
-              id="active-profile"
-              value={profileId}
-              disabled={isSaving}
-              onChange={(event) => {
-                setSavedSelections([]);
-                setProfileError('');
-                setInterestsLoading(true);
-                setProfileId(event.target.value);
-              }}
-              style={{ display: 'block', width: '100%', padding: '8px', marginTop: '8px' }}
-            >
-              {profiles.map((profile) => (
-                <option key={profile.id} value={profile.id}>
-                  {profile.displayName} — {profile.mode.replaceAll('_', ' ')}
-                </option>
-              ))}
-            </select>
+          <div className="profile-interest-profile-select">
+            {!selectedProfileId && (
+              <>
+                <label htmlFor="active-profile">Save interests to:</label>
+                <select
+                  id="active-profile"
+                  value={profileId}
+                  disabled={isSaving}
+                  onChange={(event) => {
+                    setSavedSelections([]);
+                    setProfileError('');
+                    setInterestsLoading(true);
+                    setProfileId(event.target.value);
+                  }}
+                >
+                  {profiles.map((profile) => (
+                    <option key={profile.id} value={profile.id}>
+                      {profile.displayName} — {profile.mode.replaceAll('_', ' ')}
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
           </div>
         )}
         {profileError && <p role="alert">{profileError}</p>}
@@ -203,11 +224,10 @@ export default function ProfileInterests() {
         {isSaving && <p role="status">Saving interest…</p>}
 
 
-        <div style={{ marginBottom: '10px' }}>
+        <div className="profile-interest-type">
           <select
             value={searchType}
             onChange={(e) => { setSearchType(e.target.value); setResults([]); setError(''); }}
-            style={{ padding: '8px', borderRadius: '4px', width: '100%' }}
           >
             <option value="movies">Movies</option>
             <option value="courses">Courses</option>
@@ -220,7 +240,7 @@ export default function ProfileInterests() {
         <SearchBar onSearch={handleSearch} placeholder={`Search for ${searchType}...`} />
         {error && <p style={{ color: 'red' }}>{error}</p>}
 
-        <div style={{ marginTop: '20px' }}>
+        <div className="profile-interest-results">
           {results.map((item, index) => {
             const uniqueId = item.id || item.externalId || `fallback-${index}`;
             const subtitle = item.source === 'openlibrary' ? [
@@ -248,22 +268,13 @@ export default function ProfileInterests() {
         </div>
       </div>
 
-      <div style={{ flex: '1 1 400px', maxWidth: '500px', backgroundColor: '#f4f4f4', padding: '20px', borderRadius: '8px' }}>
+      <div className="profile-interests-panel profile-saved-interests">
         <h3>My Saved Interests ({savedSelections.length})</h3>
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '30px' }}>
-                    {savedSelections.map((item) => (
+        <div className="profile-saved-interest-list">
+          {savedSelections.map((item) => (
             <span
               key={item.id}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                backgroundColor: '#fff',
-                border: '1px solid #ccc',
-                padding: '4px 8px 4px 12px',
-                borderRadius: '16px',
-                fontSize: '0.85em',
-              }}
+              className="profile-saved-interest"
             >
               {item.title || item.name}
 
@@ -272,28 +283,19 @@ export default function ProfileInterests() {
                 aria-label={`Remove ${item.title || item.name}`}
                 disabled={isSaving || interestsLoading}
                 onClick={() => void handleRemoveInterest(item)}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  width: '28px',
-                  height: '28px',
-                  padding: 0,
-                  border: 'none',
-                  borderRadius: '50%',
-                  backgroundColor: 'transparent',
-                  color: 'inherit',
-                  fontSize: '20px',
-                  cursor: isSaving ? 'wait' : 'pointer',
-                }}
+                className="profile-saved-interest-remove"
               >
                 <span aria-hidden="true">×</span>
               </button>
             </span>
           ))}
-          {!interestsLoading && savedSelections.length === 0 && <span style={{ color: '#777' }}>Search and add items to see them here!</span>}
+          {!interestsLoading && savedSelections.length === 0 && (
+            <span className="profile-interests-empty">
+              Search and add items to see them here.
+            </span>
+          )}
         </div>
       </div>
-    </div>
+    </section>
   );
 }

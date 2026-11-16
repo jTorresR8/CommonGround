@@ -190,9 +190,6 @@ async function discoverProfiles(db, profileId, options = {}) {
       return {
         ...match,
         bio: candidate.bio ?? '',
-        photoUrl: candidate.main_photo_id
-          ? `/api/photos/${candidate.main_photo_id}`
-          : null,
         sharedInterests: candidate.selectedSlugs
           .filter((slug) => viewerInterests.has(slug))
           .map((slug) => names.get(slug) ?? slug),

@@ -28,6 +28,8 @@ module.exports = function createProfileRoutes(pool) {
            u.email,
            d.display_name AS displayName,
            d.phone_number AS phoneNumber,
+           d.profile_email AS profileEmail,
+           d.profile_age AS age,
            d.gender
          FROM users u
          LEFT JOIN user_details d ON d.user_id = u.id
@@ -46,6 +48,8 @@ module.exports = function createProfileRoutes(pool) {
           email: rows[0].email,
           displayName: rows[0].displayName ?? null,
           phoneNumber: rows[0].phoneNumber ?? null,
+          profileEmail: rows[0].profileEmail ?? null,
+          age: rows[0].age ?? null,
           gender: rows[0].gender ?? null,
         },
       });
@@ -83,7 +87,7 @@ module.exports = function createProfileRoutes(pool) {
       typeof body !== 'object' ||
       Array.isArray(body) ||
       Object.keys(body).some(
-        (key) => !['gender', 'displayName', 'phoneNumber'].includes(key),
+      (key) => !['gender', 'displayName', 'phoneNumber', 'profileEmail', 'age'].includes(key),
       ) ||
       !['man', 'woman', 'other'].includes(body.gender)
     ) {
@@ -94,6 +98,8 @@ module.exports = function createProfileRoutes(pool) {
 
     const hasName = Object.hasOwn(body, 'displayName');
     const hasPhone = Object.hasOwn(body, 'phoneNumber');
+    const hasProfileEmail = Object.hasOwn(body, 'profileEmail');
+    const hasAge = Object.hasOwn(body, 'age');
 
     if (
       hasName &&
@@ -120,27 +126,61 @@ module.exports = function createProfileRoutes(pool) {
       });
     }
 
+    if (
+      hasProfileEmail &&
+      (
+        typeof body.profileEmail !== 'string' ||
+        body.profileEmail.trim().length > 254 ||
+        (body.profileEmail.trim() &&
+          !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.profileEmail.trim()))
+      )
+    ) {
+      return res.status(400).json({
+        error: 'Provide a valid public email address.',
+      });
+    }
+
+    if (
+      hasAge &&
+      body.age !== null &&
+      (!Number.isInteger(body.age) || body.age < 13 || body.age > 120)
+    ) {
+      return res.status(400).json({
+        error: 'Age must be a whole number between 13 and 120.',
+      });
+    }
+
     const displayName = hasName ? body.displayName.trim() : null;
     const phoneNumber = hasPhone
       ? body.phoneNumber.trim() || null
       : null;
+    const profileEmail = hasProfileEmail
+      ? body.profileEmail.trim() || null
+      : null;
+    const age = hasAge ? body.age || null : null;
 
     try {
       await pool.execute(
         `INSERT INTO user_details
-           (user_id, gender, display_name, phone_number)
-         VALUES (?, ?, ?, ?)
+           (user_id, gender, display_name, phone_number, profile_email, profile_age)
+         VALUES (?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
            gender = VALUES(gender),
            display_name = IF(?, VALUES(display_name), display_name),
-           phone_number = IF(?, VALUES(phone_number), phone_number)`,
+           phone_number = IF(?, VALUES(phone_number), phone_number),
+           profile_email = IF(?, VALUES(profile_email), profile_email),
+           profile_age = IF(?, VALUES(profile_age), profile_age)`,
         [
           req.session.userId,
           body.gender,
           displayName,
           phoneNumber,
+          profileEmail,
+          age,
           hasName,
           hasPhone,
+          hasProfileEmail,
+          hasAge,
         ],
       );
 
@@ -149,6 +189,8 @@ module.exports = function createProfileRoutes(pool) {
            u.email,
            d.display_name AS displayName,
            d.phone_number AS phoneNumber,
+           d.profile_email AS profileEmail,
+           d.profile_age AS age,
            d.gender
          FROM users u
          JOIN user_details d ON d.user_id = u.id
@@ -264,6 +306,108 @@ module.exports = function createProfileRoutes(pool) {
       next();
     } catch (error) {
       next(error);
+    }
+  });
+
+  router.post('/:targetProfileId/report', requireCsrf, async (req, res, next) => {
+    const { reason, comment } = req.body || {};
+    if (
+      typeof reason !== 'string' ||
+      !reason.trim() ||
+      reason.trim().length > 255 ||
+      typeof comment !== 'string' ||
+      comment.trim().length > 2000
+    ) {
+      return res.status(400).json({ error: 'Provide a report reason and optional comment.' });
+    }
+    try {
+      const [profiles] = await pool.execute(
+        'SELECT user_id FROM profiles WHERE id = ? AND user_id <> ?',
+        [req.params.targetProfileId, req.session.userId],
+      );
+      if (!profiles.length) return res.status(404).json({ error: 'Profile not found.' });
+      await pool.execute(
+        `INSERT INTO profile_reports (profile_id, reporter_user_id, reason, comment)
+         VALUES (?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE reason = VALUES(reason), comment = VALUES(comment), status = 'open', reviewed_at = NULL`,
+        [req.params.profileId, req.session.userId, reason.trim(), comment.trim() || null],
+      );
+      res.status(204).end();
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.delete('/:profileId', requireCsrf, async (req, res, next) => {
+    let connection;
+    try {
+      connection = await pool.getConnection();
+      await connection.beginTransaction();
+
+      const [matches] = await connection.execute(
+        `SELECT id
+         FROM profile_matches
+         WHERE profile_low_id = ? OR profile_high_id = ?`,
+        [req.params.profileId, req.params.profileId],
+      );
+      const matchIds = matches.map((match) => match.id);
+
+      if (matchIds.length) {
+        const placeholders = matchIds.map(() => '?').join(', ');
+        await connection.execute(
+          `DELETE FROM match_messages WHERE match_id IN (${placeholders})`,
+          matchIds,
+        );
+        await connection.execute(
+          `DELETE FROM profile_matches WHERE id IN (${placeholders})`,
+          matchIds,
+        );
+      }
+
+      await connection.execute(
+        `DELETE FROM profile_connections
+         WHERE profile_id = ? OR target_profile_id = ?`,
+        [req.params.profileId, req.params.profileId],
+      );
+      await connection.execute(
+        `DELETE FROM profile_skips
+         WHERE profile_id = ? OR skipped_profile_id = ?`,
+        [req.params.profileId, req.params.profileId],
+      );
+      await connection.execute(
+        'DELETE FROM profile_interest_overrides WHERE profile_id = ?',
+        [req.params.profileId],
+      );
+      await connection.execute(
+        'DELETE FROM profile_discovery_settings WHERE profile_id = ?',
+        [req.params.profileId],
+      );
+      await connection.execute(
+        'DELETE FROM profile_interests WHERE profile_id = ?',
+        [req.params.profileId],
+      );
+      await connection.execute(
+        'DELETE FROM profile_photos WHERE profile_id = ?',
+        [req.params.profileId],
+      );
+      await connection.execute(
+        'DELETE FROM profiles WHERE id = ? AND user_id = ?',
+        [req.params.targetProfileId, req.session.userId],
+      );
+
+      await connection.commit();
+      res.status(204).end();
+    } catch (error) {
+      if (connection) {
+        try {
+          await connection.rollback();
+        } catch (rollbackError) {
+          return next(rollbackError);
+        }
+      }
+      next(error);
+    } finally {
+      if (connection) connection.release();
     }
   });
 
