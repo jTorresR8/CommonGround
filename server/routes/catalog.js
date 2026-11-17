@@ -90,5 +90,69 @@ module.exports = function createCatalogRoutes(pool) {
     }
   });
 
+  router.get('/books/local-search', async (req, res) => {
+    const query = req.query.q;
+
+    if (
+      typeof query !== 'string' ||
+      !query.trim() ||
+      query.trim().length > 200
+    ) {
+      return res.status(400).json({
+        error: 'Enter a book search between 1 and 200 characters.',
+      });
+    }
+
+    const text = query.trim();
+
+    try {
+      const [rows] = await pool.execute(
+        `SELECT
+          CAST(i.id AS CHAR) AS id,
+          i.name AS title,
+          s.external_id AS externalId,
+          b.authors_json AS authorsJson,
+          b.first_publish_year AS firstPublishYear,
+          b.image_url AS imageUrl
+        FROM interests i
+        JOIN interest_sources s
+          ON s.interest_id = i.id
+        JOIN book_metadata b
+          ON b.interest_id = i.id
+        WHERE i.kind = 'book'
+          AND s.source_name = 'openlibrary'
+          AND s.entity_type = 'work'
+          AND INSTR(i.name, ?) > 0
+        ORDER BY
+          (i.name = ?) DESC,
+          (INSTR(i.name, ?) = 1) DESC,
+          i.name,
+          i.id
+        LIMIT 20`,
+        [text, text, text],
+      );
+
+      res.json({
+        results: rows.map((book) => ({
+          id: book.id,
+          source: 'openlibrary',
+          entityType: 'work',
+          externalId: book.externalId,
+          title: book.title,
+          authors: JSON.parse(book.authorsJson),
+          firstPublishYear: book.firstPublishYear == null
+            ? null
+            : Number(book.firstPublishYear),
+          imageUrl: book.imageUrl,
+        })),
+      });
+    } catch (error) {
+      console.error('Local book search failed:', error.code || error.name);
+      res.status(500).json({
+        error: 'Unable to search saved books right now.',
+      });
+    }
+  });
+
   return router;
 };

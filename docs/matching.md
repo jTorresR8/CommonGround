@@ -24,7 +24,10 @@ of the other person's selections. For the chosen pairs:
 
 - Meaningful pairs have similarity greater than 0.15.
 - Strength = average similarity of meaningful pairs.
-- Coverage = 2 × meaningful-pair count / total explicit selections in both profiles.
+- Balanced coverage = 2 × meaningful-pair count / total explicit selections in both profiles.
+- Smaller-profile overlap = meaningful-pair count / the smaller explicit selection count.
+- Coverage = 0.6 × smaller-profile overlap + 0.4 × balanced coverage.
+  This reduces the penalty for unequal list sizes while preserving equal-size scores.
 - Score = 100 × strength × (0.7 + 0.3 × coverage) × sqrt(coverage).
 - If only broad pairs exist: score = 15 × 2 × broad-pair count / total selections.
 - Empty selections score 0. Identical nonempty selection sets score 100; other

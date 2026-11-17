@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   getProfiles,
@@ -9,7 +9,7 @@ import {
   addProfileBook,
   removeProfileInterest,
 } from '../api/profileService';
-import {searchCourses, searchMovies, searchInterests, searchBooks, searchMusic,} from '../api/searchService';
+import {searchCourses, searchMovies, searchInterests, searchBooks, searchLocalBooks, searchMusic,} from '../api/searchService';
 import SearchBar from './SearchBar';
 import ResultCard from './ResultCard';
 
@@ -50,6 +50,9 @@ export default function ProfileInterests({
   const [interestsLoading, setInterestsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [profileError, setProfileError] = useState('');
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [hasSearched, setHasSearched] = useState(false);
+  const searchVersion = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -93,20 +96,75 @@ export default function ProfileInterests({
     return () => { cancelled = true; };
   }, [profileId, selectedProfileId]);
 
-
+  useEffect(() => {
+    return () => {
+      searchVersion.current += 1;
+    };
+  }, []);
   const handleSearch = async (query: string) => {
+    const version = ++searchVersion.current;
+    setSearchLoading(true);
+    setHasSearched(true);
+    setError('');
+    setResults([]);
+
     try {
-      setError('');
+      if (searchType === 'books') {
+        const externalRequest = searchBooks(query).then(
+          (data) => ({ ok: true as const, data }),
+          (error: unknown) => ({ ok: false as const, error }),
+        );
+        let localResults: SearchResult[] = [];
+        let localFailed = false;
+        try {
+          const local = await searchLocalBooks(query);
+          localResults = local.results;
+        } catch { localFailed = true; }
+        if (version !== searchVersion.current) return;
+        setResults(localResults);
+
+        const external = await externalRequest;
+        if (version !== searchVersion.current) return;
+        if (!external.ok) {
+          const reason = external.error instanceof Error
+            ? external.error.message : 'The external book service is unavailable.';
+          setError(localResults.length
+            ? `Saved books are shown. Couldn’t load additional books: ${reason}`
+            : localFailed ? 'Unable to load saved or additional books. Please try again.' : reason);
+          return;
+        }
+        const combined = new Map<string, SearchResult>();
+        for (const book of localResults) {
+          if (book.externalId) combined.set(book.externalId, book);
+        }
+        const externalResults: SearchResult[] = external.data.results;
+        for (const book of externalResults) {
+          if (!book.externalId) continue;
+          const existing = combined.get(book.externalId);
+          combined.set(book.externalId, {
+            ...existing, ...book,
+            id: existing?.id ?? book.id,
+            authors: book.authors?.length ? book.authors : existing?.authors,
+            firstPublishYear: book.firstPublishYear ?? existing?.firstPublishYear,
+            imageUrl: book.imageUrl ?? existing?.imageUrl,
+          });
+        }
+        setResults([...combined.values()]);
+        if (localFailed) setError('Saved-book search is unavailable. Showing external results.');
+        return;
+      }
       let data;
       if (searchType === 'courses') data = await searchCourses(query);
       else if (searchType === 'movies') data = await searchMovies(query);
-      else if (searchType === 'books') data = await searchBooks(query);
       else if (searchType === 'music') data = await searchMusic(query);
       else data = await searchInterests(query);
-      setResults(data.results || []);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to fetch results');
-      setResults([]);
+      if (version !== searchVersion.current) return;
+      setResults(data.results);
+    } catch (error) {
+      if (version !== searchVersion.current) return;
+      setError(error instanceof Error ? error.message : 'Unable to search. Please try again.');
+    } finally {
+      if (version === searchVersion.current) setSearchLoading(false);
     }
   };
 
@@ -227,7 +285,14 @@ export default function ProfileInterests({
         <div className="profile-interest-type">
           <select
             value={searchType}
-            onChange={(e) => { setSearchType(e.target.value); setResults([]); setError(''); }}
+            onChange={(event) => {
+              searchVersion.current += 1;
+              setSearchType(event.target.value);
+              setResults([]);
+              setError('');
+              setSearchLoading(false);
+              setHasSearched(false);
+            }}
           >
             <option value="movies">Movies</option>
             <option value="courses">Courses</option>
@@ -237,8 +302,31 @@ export default function ProfileInterests({
           </select>
         </div>
 
-        <SearchBar onSearch={handleSearch} placeholder={`Search for ${searchType}...`} />
-        {error && <p style={{ color: 'red' }}>{error}</p>}
+        <SearchBar
+          onSearch={handleSearch}
+          placeholder={`Search for ${searchType}...`}
+          loading={searchLoading}
+        />
+
+        {searchLoading && (
+          <p role="status">
+            {searchType === 'books'
+              ? 'Searching for more books…'
+              : 'Searching… This may take a few seconds.'}
+          </p>
+        )}
+
+        {error && (
+          <p className="dashboard-alert" role="alert">
+            {error}
+          </p>
+        )}
+
+        {hasSearched && !searchLoading && !error && results.length === 0 && (
+          <p role="status">
+            No results found. Try another title, name, or keyword.
+          </p>
+        )}
 
         <div className="profile-interest-results">
           {results.map((item, index) => {

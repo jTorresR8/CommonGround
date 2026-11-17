@@ -8,6 +8,7 @@ import {
   type ProfileConversation,
   unmatchProfile,
   blockMatchedUser,
+  type UserProfile,
 } from '../api/profileService';
 import type { User } from '../App';
 import ChatPanel from '../components/ChatPanel';
@@ -15,48 +16,6 @@ import { io } from 'socket.io-client';
 
 interface DashboardProps {
   user: User;
-}
-
-const MOCK_MATCHES: ProfileMatch[] = [
-  {
-    matchId: 'mock-match-riley',
-    profileId: 'mock-friends-1',
-    displayName: 'Riley',
-    mode: 'friends',
-    matchedAt: '2026-01-01T12:00:00.000Z',
-  },
-  {
-    matchId: 'mock-match-maya',
-    profileId: 'mock-dating-1',
-    displayName: 'Maya',
-    mode: 'dating',
-    matchedAt: '2026-01-02T12:00:00.000Z',
-  },
-];
-
-const MOCK_CONVERSATIONS: ProfileConversation[] = [
-  {
-    matchId: 'mock-match-riley',
-    profileId: 'mock-friends-1',
-    displayName: 'Riley',
-    mode: 'friends',
-    lastMessage: 'Hey! I’m Riley. We should compare interests sometime.',
-    lastMessageAt: '2026-01-01T12:00:00.000Z',
-    lastSenderProfileId: 'mock-friends-1',
-  },
-  {
-    matchId: 'mock-match-maya',
-    profileId: 'mock-dating-1',
-    displayName: 'Maya',
-    mode: 'dating',
-    lastMessage: 'Coffee and live music are a great combination.',
-    lastMessageAt: '2026-01-02T12:00:00.000Z',
-    lastSenderProfileId: 'mock-dating-1',
-  },
-];
-
-function isMockMatch(matchId: string) {
-  return matchId.startsWith('mock-match-');
 }
 
 export default function MemberDashboard({ user }: DashboardProps) {
@@ -91,13 +50,18 @@ export default function MemberDashboard({ user }: DashboardProps) {
 
   const [blocking, setBlocking] = useState(false);
 
+  const [profiles, setProfiles] = useState<UserProfile[]>([]);
+  const [profilesLoading, setProfilesLoading] = useState(true);
+  const [profileError, setProfileError] = useState('');
+
   useEffect(() => {
     let disposed = false;
 
     const socket = io({
       autoConnect: false,
       withCredentials: true,
-      transports: ['websocket'],
+      transports: ['polling'],
+      upgrade: false,
       auth: (callback: (data: { csrfToken: string }) => void) => {
         void fetch('/api/auth/csrf', {
           credentials: 'include',
@@ -152,22 +116,35 @@ export default function MemberDashboard({ user }: DashboardProps) {
 
   useEffect(() => {
     let cancelled = false;
-    async function loadProfile() {
+
+    async function loadProfiles() {
       try {
         const data = await getProfiles();
-        if (!cancelled) {
-          if (data.length === 0) {
-            navigate('/onboarding', { replace: true });
-            return;
-          }
-          setProfileId(data[0].id);
+
+        if (cancelled) return;
+
+        if (data.length === 0) {
+          navigate('/onboarding', { replace: true });
+          return;
         }
-      } catch {
-        if (!cancelled) setProfileId('');
+
+        setProfiles(data);
+        setProfileId(data[0].id);
+      } catch (error) {
+        if (!cancelled) {
+          setProfileError(
+            error instanceof Error
+              ? error.message
+              : 'Unable to load your profiles.',
+          );
+        }
+      } finally {
+        if (!cancelled) setProfilesLoading(false);
       }
     }
 
-    void loadProfile();
+    void loadProfiles();
+
     return () => {
       cancelled = true;
     };
@@ -183,11 +160,16 @@ export default function MemberDashboard({ user }: DashboardProps) {
         const data = await getProfileMatches(profileId);
 
         if (!cancelled) {
-          setMatchesState({ profileId, data: [...MOCK_MATCHES, ...data] });
+          setMatchesState({ profileId, data });
         }
       } catch (error) {
         if (!cancelled) {
-          setMatchesState({ profileId, data: MOCK_MATCHES });
+          setMatchesState({
+            profileId,
+            error: error instanceof Error
+              ? error.message
+              : 'Unable to load matches.',
+          });
         }
       }
     }
@@ -214,14 +196,16 @@ export default function MemberDashboard({ user }: DashboardProps) {
         const data = await getProfileConversations(profileId);
 
         if (!cancelled) {
-          setConversationsState({
-            profileId,
-            data: [...MOCK_CONVERSATIONS, ...data],
-          });
+          setConversationsState({ profileId, data });
         }
       } catch (error) {
         if (!cancelled) {
-          setConversationsState({ profileId, data: MOCK_CONVERSATIONS });
+          setConversationsState({
+            profileId,
+            error: error instanceof Error
+              ? error.message
+              : 'Unable to load conversations.',
+          });
         }
       }
     }
@@ -253,30 +237,6 @@ export default function MemberDashboard({ user }: DashboardProps) {
     setMatchActionMessage('');
 
     try {
-      if (isMockMatch(matchId)) {
-        setMatchesState((current) =>
-          current?.data
-            ? {
-                ...current,
-                data: current.data.filter((match) => match.matchId !== matchId),
-              }
-            : current,
-        );
-        setConversationsState((current) =>
-          current?.data
-            ? {
-                ...current,
-                data: current.data.filter(
-                  (conversation) => conversation.matchId !== matchId,
-                ),
-              }
-            : current,
-        );
-        setSelectedChat(null);
-        setMatchActionMessage(`You unmatched with ${name}.`);
-        return;
-      }
-
       await unmatchProfile(matchId);
 
       setSelectedChat((current) =>
@@ -334,30 +294,6 @@ export default function MemberDashboard({ user }: DashboardProps) {
     setMatchActionMessage('');
 
     try {
-      if (isMockMatch(matchId)) {
-        setSelectedChat(null);
-        setMatchesState((current) =>
-          current?.data
-            ? {
-                ...current,
-                data: current.data.filter((match) => match.matchId !== matchId),
-              }
-            : current,
-        );
-        setConversationsState((current) =>
-          current?.data
-            ? {
-                ...current,
-                data: current.data.filter(
-                  (conversation) => conversation.matchId !== matchId,
-                ),
-              }
-            : current,
-        );
-        setMatchActionMessage(`You blocked ${name} across all modes.`);
-        return;
-      }
-
       await blockMatchedUser(matchId);
 
       setSelectedChat(null);
@@ -385,6 +321,39 @@ export default function MemberDashboard({ user }: DashboardProps) {
         <p className="profile-eyebrow">Your space</p>
         <h2>Member Dashboard</h2>
         <p>Welcome back, {user.email || 'Member'}.</p>
+        {profilesLoading ? (
+          <p role="status">Loading your profiles…</p>
+        ) : profileError ? (
+          <p role="alert">{profileError}</p>
+        ) : (
+          <div className="dashboard-profile-control">
+            <label htmlFor="dashboard-profile">
+              View matches and messages for
+            </label>
+
+            <select
+              id="dashboard-profile"
+              value={profileId}
+              disabled={blocking || unmatching}
+              onChange={(event) => {
+                setSelectedChat(null);
+                setMatchesState(null);
+                setConversationsState(null);
+                setMatchActionError('');
+                setMatchActionMessage('');
+                setProfileId(event.target.value);
+              }}
+            >
+              {profiles.map((profile) => (
+                <option key={profile.id} value={profile.id}>
+                  {profile.displayName}
+                  {' — '}
+                  {profile.mode.replaceAll('_', ' ')}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </header>
       <div className="dashboard-layout">
         <section className="dashboard-panel dashboard-activity" aria-label="Matches">
@@ -560,7 +529,6 @@ export default function MemberDashboard({ user }: DashboardProps) {
                   key={`${profileId}:${selectedChat.matchId}`}
                   matchId={selectedChat.matchId}
                   name={selectedChat.name}
-                  mock={isMockMatch(selectedChat.matchId)}
                   onMessageSent={() =>
                     setConversationsRefresh((current) => current + 1)
                   }

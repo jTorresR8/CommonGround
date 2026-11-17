@@ -10,7 +10,6 @@ interface ChatPanelProps {
   name: string;
   liveRefresh: number;
   onMessageSent: () => void;
-  mock?: boolean;
 }
 
 interface HistoryState {
@@ -25,7 +24,6 @@ export default function ChatPanel({
   name,
   onMessageSent,
   liveRefresh,
-  mock = false,
 }: ChatPanelProps) {
   const [history, setHistory] = useState<HistoryState | null>(null);
   const [refresh, setRefresh] = useState(0);
@@ -46,22 +44,6 @@ export default function ChatPanel({
 
     async function loadHistory() {
       try {
-        if (mock) {
-          setHistory({
-            version: refresh,
-            myProfileId: 'mock-current-user',
-            messages: [
-              {
-                id: '1',
-                senderProfileId: matchId,
-                clientMessageId: 'mock-welcome',
-                body: `Hey! I’m ${name}. We should compare interests sometime.`,
-                createdAt: new Date().toISOString(),
-              },
-            ],
-          });
-          return;
-        }
 
         const messages: ChatMessage[] = [];
         let after = '0';
@@ -127,7 +109,7 @@ export default function ChatPanel({
     return () => {
       cancelled = true;
     };
-  }, [matchId, name, mock, refresh, liveRefresh]);
+  }, [matchId, name, refresh, liveRefresh]);
 
   async function handleSend(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -157,26 +139,6 @@ export default function ChatPanel({
     setSendError('');
 
     try {
-      if (mock) {
-        const message: ChatMessage = {
-          id: String(Date.now()),
-          senderProfileId: 'mock-current-user',
-          clientMessageId: pendingMessage.current.id,
-          body,
-          createdAt: new Date().toISOString(),
-        };
-
-        setHistory((current) =>
-          current
-            ? { ...current, messages: [...current.messages, message] }
-            : current,
-        );
-        setDraft('');
-        pendingMessage.current = null;
-        onMessageSent();
-        return;
-      }
-
       const message = await sendMatchMessage(
         matchId,
         body,

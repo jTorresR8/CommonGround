@@ -8,6 +8,7 @@ export interface UserProfile {
   id: string;
   mode: ProfileMode;
   displayName: string;
+  isActive: boolean;
 }
 async function request(path: string, options: RequestInit = {}) {
   let response: Response;
@@ -43,7 +44,14 @@ async function request(path: string, options: RequestInit = {}) {
 
 export async function getProfiles(): Promise<UserProfile[]> {
   const data = await request('/api/profiles');
-  return data.profiles;
+  return data.profiles.map(
+    (profile: Omit<UserProfile, 'isActive'> & {
+      isActive: boolean | number;
+    }) => ({
+      ...profile,
+      isActive: Boolean(profile.isActive),
+    }),
+  );
 }
 
 export async function createProfile(
@@ -66,7 +74,10 @@ export async function createProfile(
     }),
   });
 
-  return data.profile;
+  return {
+    ...data.profile,
+    isActive: true,
+  };
 }
 
 export async function deleteProfile(profileId: string): Promise<void> {
@@ -205,7 +216,10 @@ export interface AccountDetails {
   phoneNumber: string | null;
   profileEmail: string | null;
   age: number | null;
+  birthDate: string | null;
   gender: Gender | null;
+  smokes: boolean | null;
+  drinks: boolean | null;
 }
 
 export async function getAccountDetails(): Promise<AccountDetails> {
@@ -218,7 +232,9 @@ export interface SaveAccountDetailsInput {
   displayName?: string;
   phoneNumber?: string;
   profileEmail?: string;
-  age?: number | null;
+  birthDate?: string | null;
+  smokes?: boolean | null;
+  drinks?: boolean | null;
 }
 
 export async function saveAccountDetails(
@@ -246,6 +262,18 @@ export async function saveAccountDetails(
   return data.details;
 }
 
+export interface DiscoveryInterest {
+  id: string;
+  slug: string;
+  name: string;
+  kind: string;
+  isShared: boolean;
+  imageUrl: string | null;
+  authors: string[];
+  firstPublishYear: number | null;
+  releaseDate: string | null;
+}
+
 export interface DiscoveryCandidate {
   profileId: string;
   displayName: string;
@@ -256,6 +284,8 @@ export interface DiscoveryCandidate {
   matchedOverrides: string[];
   sharedInterests: string[];
   bio: string;
+  photoUrl: string | null;
+  interests: DiscoveryInterest[];
 }
 
 export interface ProfilePhoto {
@@ -533,4 +563,97 @@ export async function blockMatchedUser(matchId: string): Promise<void> {
       },
     },
   );
+}
+
+
+export type LifestylePreference = 'any' | 'yes' | 'no';
+export type GenderPreference = 'men' | 'women' | 'everyone';
+
+export interface ProfilePreferences {
+  smokingPreference: LifestylePreference;
+  drinkingPreference: LifestylePreference;
+  genderPreference: GenderPreference;
+  minAge: number | null;
+  maxAge: number | null;
+  maxDistanceMiles: number | null;
+}
+
+export async function getProfilePreferences(
+  profileId: string,
+): Promise<ProfilePreferences> {
+  const data = await request(
+    `/api/profiles/${encodeURIComponent(profileId)}/preferences`,
+  );
+
+  return data.preferences;
+}
+
+export async function saveProfilePreferences(
+  profileId: string,
+  preferences: Partial<ProfilePreferences>,
+): Promise<ProfilePreferences> {
+  const { csrfToken } = await request('/api/auth/csrf');
+
+  if (typeof csrfToken !== 'string') {
+    throw new Error('Unable to prepare the request. Please try again.');
+  }
+
+  const data = await request(
+    `/api/profiles/${encodeURIComponent(profileId)}/preferences`,
+    {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': csrfToken,
+      },
+      body: JSON.stringify(preferences),
+    },
+  );
+
+  return data.preferences;
+}
+
+export async function saveAccountLocation(
+  latitude: number,
+  longitude: number,
+): Promise<void> {
+  const { csrfToken } = await request('/api/auth/csrf');
+
+  if (typeof csrfToken !== 'string') {
+    throw new Error('Unable to prepare the request. Please try again.');
+  }
+
+  await request('/api/profiles/location', {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRF-Token': csrfToken,
+    },
+    body: JSON.stringify({ latitude, longitude }),
+  });
+}
+
+export async function setProfileActive(
+  profileId: string,
+  isActive: boolean,
+): Promise<boolean> {
+  const { csrfToken } = await request('/api/auth/csrf');
+
+  if (typeof csrfToken !== 'string') {
+    throw new Error('Unable to prepare the request. Please try again.');
+  }
+
+  const data = await request(
+    `/api/profiles/${encodeURIComponent(profileId)}/status`,
+    {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': csrfToken,
+      },
+      body: JSON.stringify({ isActive }),
+    },
+  );
+
+  return data.isActive;
 }

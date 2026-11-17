@@ -216,7 +216,7 @@ function App() {
           <Routes>
             <Route
               path="/"
-              element={user?.role === 'admin' ? <Navigate to="/admin" replace /> : <Home user={user} />}
+              element={user?.role === 'admin' ? <Navigate to="/admin" replace /> : <Home key={user?.id ?? 'guest'} user={user} />}
             />
             <Route
               path="/profile"

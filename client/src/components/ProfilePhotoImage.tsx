@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 interface Props {
   src: string;
@@ -6,9 +6,23 @@ interface Props {
   className?: string;
 }
 
-export default function ProfilePhotoImage({ src, alt, className }: Props) {
+function Photo({ src, alt, className }: Props) {
   const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [src]);
-  if (failed) return <div className={className}>Photo unavailable</div>;
-  return <img src={src} alt={alt} className={className} onError={() => setFailed(true)} />;
+
+  if (failed) {
+    return <div className={className}>Photo unavailable</div>;
+  }
+
+  return (
+    <img
+      src={src}
+      alt={alt}
+      className={className}
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
+export default function ProfilePhotoImage(props: Props) {
+  return <Photo key={props.src} {...props} />;
 }

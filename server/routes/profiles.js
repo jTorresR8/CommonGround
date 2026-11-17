@@ -4,6 +4,7 @@ const requireCsrf = require('../middleware/requireCsrf');
 const { discoverProfiles } = require('../services/discovery');
 const { importMovie } = require('../services/import-movie');
 const { importBook } = require('../services/import-book');
+const { deletePhoto } = require('../services/profile-photo-storage');
 
 const MODES = new Set([
   'dating',
@@ -21,6 +22,48 @@ module.exports = function createProfileRoutes(pool) {
     next();
   });
 
+    router.put('/location', requireCsrf, async (req, res, next) => {
+      const body = req.body;
+
+      if (
+        !body ||
+        typeof body !== 'object' ||
+        Array.isArray(body) ||
+        Object.keys(body).some(
+          (key) => !['latitude', 'longitude'].includes(key),
+        ) ||
+        !Number.isFinite(body.latitude) ||
+        !Number.isFinite(body.longitude) ||
+        body.latitude < -90 ||
+        body.latitude > 90 ||
+        body.longitude < -180 ||
+        body.longitude > 180
+      ) {
+        return res.status(400).json({
+          error: 'Provide valid location coordinates.',
+        });
+      }
+
+      try {
+        await pool.execute(
+          `INSERT INTO user_details (user_id, latitude, longitude)
+          VALUES (?, ?, ?)
+          ON DUPLICATE KEY UPDATE
+            latitude = VALUES(latitude),
+            longitude = VALUES(longitude)`,
+          [
+            req.session.userId,
+            body.latitude,
+            body.longitude,
+          ],
+        );
+
+        res.json({ locationSaved: true });
+      } catch (error) {
+        next(error);
+      }
+    });
+
   router.get('/details', async (req, res, next) => {
     try {
       const [rows] = await pool.execute(
@@ -29,8 +72,11 @@ module.exports = function createProfileRoutes(pool) {
            d.display_name AS displayName,
            d.phone_number AS phoneNumber,
            d.profile_email AS profileEmail,
-           d.profile_age AS age,
-           d.gender
+           DATE_FORMAT(d.birth_date, '%Y-%m-%d') AS birthDate,
+           TIMESTAMPDIFF(YEAR, d.birth_date, CURDATE()) AS age,
+           d.gender,
+           d.smokes,
+           d.drinks
          FROM users u
          LEFT JOIN user_details d ON d.user_id = u.id
          WHERE u.id = ?`,
@@ -49,8 +95,15 @@ module.exports = function createProfileRoutes(pool) {
           displayName: rows[0].displayName ?? null,
           phoneNumber: rows[0].phoneNumber ?? null,
           profileEmail: rows[0].profileEmail ?? null,
+          birthDate: rows[0].birthDate ?? null,
           age: rows[0].age ?? null,
           gender: rows[0].gender ?? null,
+          smokes: rows[0].smokes == null
+            ? null
+            : Boolean(rows[0].smokes),
+          drinks: rows[0].drinks == null
+            ? null
+            : Boolean(rows[0].drinks),
         },
       });
     } catch (error) {
@@ -87,7 +140,15 @@ module.exports = function createProfileRoutes(pool) {
       typeof body !== 'object' ||
       Array.isArray(body) ||
       Object.keys(body).some(
-      (key) => !['gender', 'displayName', 'phoneNumber', 'profileEmail', 'age'].includes(key),
+      (key) => ![
+        'gender',
+        'displayName',
+        'phoneNumber',
+        'profileEmail',
+        'birthDate',
+        'smokes',
+        'drinks',
+      ].includes(key),
       ) ||
       !['man', 'woman', 'other'].includes(body.gender)
     ) {
@@ -99,7 +160,21 @@ module.exports = function createProfileRoutes(pool) {
     const hasName = Object.hasOwn(body, 'displayName');
     const hasPhone = Object.hasOwn(body, 'phoneNumber');
     const hasProfileEmail = Object.hasOwn(body, 'profileEmail');
-    const hasAge = Object.hasOwn(body, 'age');
+    const hasBirthDate = Object.hasOwn(body, 'birthDate');
+    const hasSmokes = Object.hasOwn(body, 'smokes');
+    const hasDrinks = Object.hasOwn(body, 'drinks');
+
+    for (const field of ['smokes', 'drinks']) {
+      if (
+        Object.hasOwn(body, field) &&
+        body[field] !== null &&
+        typeof body[field] !== 'boolean'
+      ) {
+        return res.status(400).json({
+          error: `${field} must be true, false, or null.`,
+        });
+      }
+    }
 
     if (
       hasName &&
@@ -140,14 +215,41 @@ module.exports = function createProfileRoutes(pool) {
       });
     }
 
-    if (
-      hasAge &&
-      body.age !== null &&
-      (!Number.isInteger(body.age) || body.age < 13 || body.age > 120)
-    ) {
-      return res.status(400).json({
-        error: 'Age must be a whole number between 13 and 120.',
-      });
+    if (hasBirthDate && body.birthDate !== null) {
+      const value = body.birthDate;
+      const date = typeof value === 'string' &&
+        /^\d{4}-\d{2}-\d{2}$/.test(value)
+        ? new Date(`${value}T00:00:00.000Z`)
+        : null;
+
+      if (
+        !date ||
+        !Number.isFinite(date.getTime()) ||
+        date.toISOString().slice(0, 10) !== value
+      ) {
+        return res.status(400).json({
+          error: 'Provide a valid birth date.',
+        });
+      }
+
+      const today = new Date();
+      let age = today.getUTCFullYear() - date.getUTCFullYear();
+
+      if (
+        today.getUTCMonth() < date.getUTCMonth() ||
+        (
+          today.getUTCMonth() === date.getUTCMonth() &&
+          today.getUTCDate() < date.getUTCDate()
+        )
+      ) {
+        age -= 1;
+      }
+
+      if (age < 13 || age > 120) {
+        return res.status(400).json({
+          error: 'Age must be between 13 and 120.',
+        });
+      }
     }
 
     const displayName = hasName ? body.displayName.trim() : null;
@@ -157,31 +259,40 @@ module.exports = function createProfileRoutes(pool) {
     const profileEmail = hasProfileEmail
       ? body.profileEmail.trim() || null
       : null;
-    const age = hasAge ? body.age || null : null;
+    const birthDate = hasBirthDate ? body.birthDate : null;
 
     try {
       await pool.execute(
         `INSERT INTO user_details
-           (user_id, gender, display_name, phone_number, profile_email, profile_age)
-         VALUES (?, ?, ?, ?, ?, ?)
+           (
+             user_id, gender, display_name, phone_number,
+             profile_email, birth_date, smokes, drinks
+           )
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
            gender = VALUES(gender),
            display_name = IF(?, VALUES(display_name), display_name),
            phone_number = IF(?, VALUES(phone_number), phone_number),
            profile_email = IF(?, VALUES(profile_email), profile_email),
-           profile_age = IF(?, VALUES(profile_age), profile_age)`,
-        [
-          req.session.userId,
-          body.gender,
-          displayName,
-          phoneNumber,
-          profileEmail,
-          age,
-          hasName,
-          hasPhone,
-          hasProfileEmail,
-          hasAge,
-        ],
+           birth_date = IF(?, VALUES(birth_date), birth_date),
+           smokes = IF(?, VALUES(smokes), smokes),
+           drinks = IF(?, VALUES(drinks), drinks)`,
+          [
+            req.session.userId,
+            body.gender,
+            displayName,
+            phoneNumber,
+            profileEmail,
+            birthDate,
+            hasSmokes ? body.smokes : null,
+            hasDrinks ? body.drinks : null,
+            hasName,
+            hasPhone,
+            hasProfileEmail,
+            hasBirthDate,
+            hasSmokes,
+            hasDrinks,
+          ],
       );
 
       const [rows] = await pool.execute(
@@ -190,15 +301,28 @@ module.exports = function createProfileRoutes(pool) {
            d.display_name AS displayName,
            d.phone_number AS phoneNumber,
            d.profile_email AS profileEmail,
-           d.profile_age AS age,
-           d.gender
+           DATE_FORMAT(d.birth_date, '%Y-%m-%d') AS birthDate,
+           TIMESTAMPDIFF(YEAR, d.birth_date, CURDATE()) AS age,
+           d.gender,
+           d.smokes,
+           d.drinks
          FROM users u
          JOIN user_details d ON d.user_id = u.id
          WHERE u.id = ?`,
         [req.session.userId],
       );
 
-      res.json({ details: rows[0] });
+      res.json({
+        details: {
+          ...rows[0],
+          smokes: rows[0].smokes == null
+            ? null
+            : Boolean(rows[0].smokes),
+          drinks: rows[0].drinks == null
+            ? null
+            : Boolean(rows[0].drinks),
+        },
+      });
     } catch (error) {
       next(error);
     }
@@ -293,7 +417,7 @@ module.exports = function createProfileRoutes(pool) {
 
     try {
       const [rows] = await pool.execute(
-        `SELECT CAST(id AS CHAR) AS id
+        `SELECT CAST(id AS CHAR) AS id, mode
          FROM profiles
          WHERE id = ? AND user_id = ?`,
         [profileId, req.session.userId],
@@ -302,6 +426,8 @@ module.exports = function createProfileRoutes(pool) {
       if (!rows.length) {
         return res.status(404).json({ error: 'Profile not found.' });
       }
+
+      req.ownedProfileMode = rows[0].mode;
 
       next();
     } catch (error) {
@@ -330,7 +456,12 @@ module.exports = function createProfileRoutes(pool) {
         `INSERT INTO profile_reports (profile_id, reporter_user_id, reason, comment)
          VALUES (?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE reason = VALUES(reason), comment = VALUES(comment), status = 'open', reviewed_at = NULL`,
-        [req.params.profileId, req.session.userId, reason.trim(), comment.trim() || null],
+        [
+          req.params.targetProfileId,
+          req.session.userId,
+          reason.trim(),
+          comment.trim() || null,
+        ],
       );
       res.status(204).end();
     } catch (error) {
@@ -340,9 +471,32 @@ module.exports = function createProfileRoutes(pool) {
 
   router.delete('/:profileId', requireCsrf, async (req, res, next) => {
     let connection;
+    let committed = false;
     try {
       connection = await pool.getConnection();
       await connection.beginTransaction();
+
+      const [ownedProfiles] = await connection.execute(
+        `SELECT id FROM profiles
+         WHERE id = ? AND user_id = ?
+         FOR UPDATE`,
+        [req.params.profileId, req.session.userId],
+      );
+
+      if (!ownedProfiles.length) {
+        await connection.rollback();
+        return res.status(404).json({
+          error: 'Profile unavailable.',
+        });
+      }
+
+      const [photos] = await connection.execute(
+        `SELECT storage_key AS storageKey
+         FROM profile_photos
+         WHERE profile_id = ?
+         FOR UPDATE`,
+        [req.params.profileId],
+      );
 
       const [matches] = await connection.execute(
         `SELECT id
@@ -392,13 +546,26 @@ module.exports = function createProfileRoutes(pool) {
       );
       await connection.execute(
         'DELETE FROM profiles WHERE id = ? AND user_id = ?',
-        [req.params.targetProfileId, req.session.userId],
+        [req.params.profileId, req.session.userId],
       );
 
       await connection.commit();
+      committed = true;
+
+      for (const photo of photos) {
+        try {
+          await deletePhoto(photo.storageKey);
+        } catch (cleanupError) {
+          console.error(
+            'Deleted profile photo cleanup failed:',
+            cleanupError.code ?? cleanupError.name,
+          );
+        }
+      }
+
       res.status(204).end();
     } catch (error) {
-      if (connection) {
+      if (connection && !committed) {
         try {
           await connection.rollback();
         } catch (rollbackError) {
@@ -408,6 +575,39 @@ module.exports = function createProfileRoutes(pool) {
       next(error);
     } finally {
       if (connection) connection.release();
+    }
+  });
+
+  router.patch('/:profileId/status', requireCsrf, async (req, res, next) => {
+    const body = req.body;
+
+    if (
+      !body ||
+      typeof body !== 'object' ||
+      Array.isArray(body) ||
+      Object.keys(body).some((key) => key !== 'isActive') ||
+      typeof body.isActive !== 'boolean'
+    ) {
+      return res.status(400).json({
+        error: 'Choose whether this profile is active.',
+      });
+    }
+
+    try {
+      await pool.execute(
+        `UPDATE profiles
+         SET is_active = ?
+         WHERE id = ? AND user_id = ?`,
+        [
+          body.isActive ? 1 : 0,
+          req.params.profileId,
+          req.session.userId,
+        ],
+      );
+
+      res.json({ isActive: body.isActive });
+    } catch (error) {
+      next(error);
     }
   });
 
@@ -435,8 +635,6 @@ module.exports = function createProfileRoutes(pool) {
            AND (m.profile_low_id = mine.id
                 OR m.profile_high_id = mine.id)
            AND m.ended_at IS NULL
-           AND mine.is_active = 1
-           AND other.is_active = 1
            AND NOT EXISTS (
              SELECT 1 FROM user_blocks b
              WHERE (b.blocker_user_id = mine.user_id
@@ -487,8 +685,6 @@ module.exports = function createProfileRoutes(pool) {
            AND (m.profile_low_id = mine.id
                 OR m.profile_high_id = mine.id)
            AND m.ended_at IS NULL
-           AND mine.is_active = 1
-           AND other.is_active = 1
            AND NOT EXISTS (
              SELECT 1 FROM user_blocks b
              WHERE (b.blocker_user_id = mine.user_id
@@ -505,6 +701,202 @@ module.exports = function createProfileRoutes(pool) {
       next(error);
     }
   });
+
+  router.get('/:profileId/preferences', async (req, res, next) => {
+
+    try {
+      const [rows] = await pool.execute(
+        `SELECT
+           gender_preference AS genderPreference,
+           smoking_preference AS smokingPreference,
+           drinking_preference AS drinkingPreference,
+           min_age AS minAge,
+           max_age AS maxAge,
+           max_distance_miles AS maxDistanceMiles
+         FROM profile_discovery_settings
+         WHERE profile_id = ?`,
+        [req.params.profileId],
+      );
+
+      res.json({
+        preferences: rows[0] ?? {
+          genderPreference: 'everyone',
+          smokingPreference: 'any',
+          drinkingPreference: 'any',
+          minAge: null,
+          maxAge: null,
+          maxDistanceMiles: null,
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.put(
+    '/:profileId/preferences',
+    requireCsrf,
+    async (req, res, next) => {
+
+      const body = req.body;
+      const lifestyleAllowed = ['dating', 'friends'].includes(
+        req.ownedProfileMode,
+      );
+      const allowedFields = ['maxDistanceMiles'];
+
+      if (req.ownedProfileMode !== 'organizations') {
+        allowedFields.push('genderPreference');
+      }
+
+      if (lifestyleAllowed) {
+        allowedFields.push(
+          'smokingPreference',
+          'drinkingPreference',
+          'minAge',
+          'maxAge',
+        );
+      }
+
+      if (
+        !body ||
+        typeof body !== 'object' ||
+        Array.isArray(body) ||
+        Object.keys(body).length === 0 ||
+        Object.keys(body).some((key) => !allowedFields.includes(key))
+      ) {
+        return res.status(400).json({
+          error: 'Provide valid profile preferences.',
+        });
+      }
+
+      const hasGender = Object.hasOwn(body, 'genderPreference');
+      const hasSmoking = Object.hasOwn(body, 'smokingPreference');
+      const hasDrinking = Object.hasOwn(body, 'drinkingPreference');
+      const hasDistance = Object.hasOwn(body, 'maxDistanceMiles');
+
+      if (
+        hasDistance &&
+        body.maxDistanceMiles !== null &&
+        (
+          !Number.isInteger(body.maxDistanceMiles) ||
+          body.maxDistanceMiles < 1 ||
+          body.maxDistanceMiles > 100
+        )
+      ) {
+        return res.status(400).json({
+          error: 'Distance must be between 1 and 100 miles, or null for no limit.',
+        });
+      }
+
+
+      const hasMinAge = Object.hasOwn(body, 'minAge');
+      const hasMaxAge = Object.hasOwn(body, 'maxAge');
+      const hasAgeRange = hasMinAge && hasMaxAge;
+
+      if (
+        hasMinAge !== hasMaxAge ||
+        (
+          hasAgeRange &&
+          (
+            (
+              body.minAge !== null &&
+              (!Number.isInteger(body.minAge) ||
+                body.minAge < 18 ||
+                body.minAge > 120)
+            ) ||
+            (
+              body.maxAge !== null &&
+              (!Number.isInteger(body.maxAge) ||
+                body.maxAge < 18 ||
+                body.maxAge > 120)
+            ) ||
+            (
+              body.minAge !== null &&
+              body.maxAge !== null &&
+              body.minAge > body.maxAge
+            )
+          )
+        )
+      ) {
+        return res.status(400).json({
+          error: 'Provide both age limits, using null for no limit. Ages must be between 18 and 120, with minimum no greater than maximum.',
+        });
+      }
+
+      if (
+        (hasGender &&
+          !['men', 'women', 'everyone'].includes(body.genderPreference)) ||
+        (hasSmoking &&
+          !['any', 'yes', 'no'].includes(body.smokingPreference)) ||
+        (hasDrinking &&
+          !['any', 'yes', 'no'].includes(body.drinkingPreference))
+      ) {
+        return res.status(400).json({
+          error: 'Choose valid preference options.',
+        });
+      }
+
+      try {
+        await pool.execute(
+          `INSERT INTO profile_discovery_settings
+            (
+              profile_id, gender_preference,
+              smoking_preference, drinking_preference,
+              min_age, max_age, max_distance_miles
+            )
+          VALUES (?, ?, ?, ?, ?, ?, ?)
+          ON DUPLICATE KEY UPDATE
+            gender_preference = IF(
+              ?, VALUES(gender_preference), gender_preference
+            ),
+            smoking_preference = IF(
+              ?, VALUES(smoking_preference), smoking_preference
+            ),
+            drinking_preference = IF(
+              ?, VALUES(drinking_preference), drinking_preference
+            ),
+            min_age = IF(?, VALUES(min_age), min_age),
+            max_age = IF(?, VALUES(max_age), max_age),
+            max_distance_miles = IF(
+              ?, VALUES(max_distance_miles), max_distance_miles
+            )`,
+          [
+            req.params.profileId,
+            hasGender ? body.genderPreference : 'everyone',
+            hasSmoking ? body.smokingPreference : 'any',
+            hasDrinking ? body.drinkingPreference : 'any',
+            hasAgeRange ? body.minAge : null,
+            hasAgeRange ? body.maxAge : null,
+            hasDistance ? body.maxDistanceMiles : null,
+            hasGender,
+            hasSmoking,
+            hasDrinking,
+            hasAgeRange,
+            hasAgeRange,
+            hasDistance,
+          ],
+        );
+
+        const [rows] = await pool.execute(
+          `SELECT
+             gender_preference AS genderPreference,
+             smoking_preference AS smokingPreference,
+             drinking_preference AS drinkingPreference,
+             min_age AS minAge,
+             max_age AS maxAge,
+           max_distance_miles AS maxDistanceMiles
+           FROM profile_discovery_settings
+           WHERE profile_id = ?`,
+          [req.params.profileId],
+        );
+
+        res.json({ preferences: rows[0] });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
 
   router.post(
     '/:profileId/decision',

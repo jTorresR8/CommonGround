@@ -1,6 +1,9 @@
-require('dotenv').config();
+require('dotenv').config({
+  path: require('node:path').join(__dirname, '.env'),
+});
 const express = require('express');
 const cors = require('cors');
+const path = require('node:path');
 const mysql = require('mysql2/promise');
 const movieRoutes = require('./routes/movies');
 const bookRoutes = require('./routes/books');
@@ -82,7 +85,22 @@ async function startServer() {
   app.use('/api/profiles', createProfilePhotoRoutes(pool));
   app.use('/api/photos', createPhotoRoutes(pool));
   app.use('/api/matches', createMessageRoutes(pool));
-  
+
+  if (process.env.NODE_ENV === 'production') {
+    const clientDirectory = path.join(__dirname, '..', 'client', 'dist');
+
+    // Keep unknown API requests from returning the website's HTML.
+    app.use('/api', (req, res) => {
+      res.status(404).json({ error: 'API endpoint not found.' });
+    });
+
+    app.use(express.static(clientDirectory));
+
+    app.get('/{*path}', (req, res) => {
+      res.sendFile(path.join(clientDirectory, 'index.html'));
+    });
+  }
+
   const httpServer = createServer(app);
 
   const io = new Server(httpServer, {
@@ -92,7 +110,8 @@ async function startServer() {
       const origin = req.headers.origin;
 
       if (!origin) {
-        callback(null, false);
+        const requestUrl = new URL(req.url, 'http://localhost');
+        callback(null, requestUrl.searchParams.get('transport') === 'polling');
         return;
       }
 

@@ -172,7 +172,11 @@ async function discoverProfiles(db, profileId, options = {}) {
     [profileId],
   );
   viewer.overrideSlugs = overrides.map((row) => row.slug);
-    const { compare, names } = await loadMatchingCatalog(db);
+  const {
+    compare,
+    names,
+    interestDetails,
+  } = await loadMatchingCatalog(db);
   const discovery = rankCandidates(
     viewer,
     [...profiles.values()],
@@ -190,9 +194,13 @@ async function discoverProfiles(db, profileId, options = {}) {
       return {
         ...match,
         bio: candidate.bio ?? '',
-        sharedInterests: candidate.selectedSlugs
-          .filter((slug) => viewerInterests.has(slug))
-          .map((slug) => names.get(slug) ?? slug),
+        photoUrl: candidate.main_photo_id
+          ? `/api/photos/${candidate.main_photo_id}`
+          : null,
+        interests: candidate.selectedSlugs.map((slug) => ({
+          ...interestDetails.get(slug),
+          isShared: viewerInterests.has(slug),
+        })),
       };
     }),
   };
