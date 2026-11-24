@@ -1,0 +1,78 @@
+:root {
+  --bg: #eef2f8;
+  --panel: rgba(255, 255, 255, 0.78);
+  --panel-strong: #e7edfa;
+  --text: #24324a;
+  --text-strong: #0f172a;
+  --text-muted: #46546b;
+  --border: #c6d1e4;
+  --accent: #6246d8;
+  --on-accent: #ffffff;
+  --shadow-soft: 0 12px 24px rgba(15, 23, 42, 0.08);
+
+  font-family: Inter, 'Segoe UI', sans-serif;
+  line-height: 1.5;
+  font-weight: 400;
+  color: var(--text);
+  background: var(--bg);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+:root[data-theme='dark'] {
+  --bg: #0f172a;
+  --panel: #111c34;
+  --panel-strong: #1d2b46;
+  --text: #e5e7eb;
+  --text-strong: #f8fafc;
+  --text-muted: #b5bfd1;
+  --border: #23314d;
+  --accent: #8b5cf6;
+  --on-accent: #f8fafc;
+  --shadow-soft: 0 12px 24px rgba(15, 23, 42, 0.5);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--bg);
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+}
+
+#root {
+  min-height: 100vh;
+}
+
+a {
+  color: inherit;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin-top: 0;
+}
+
+img {
+  max-width: 100%;
+  display: block;
+}
