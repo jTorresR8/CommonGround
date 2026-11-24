@@ -955,12 +955,33 @@ module.exports = function createProfileRoutes(pool) {
           !target.isActive ||
           source.userId === target.userId ||
           source.mode !== target.mode ||
-          !['friends', 'dating'].includes(source.mode)
+          !['friends', 'dating', 'study_buddy'].includes(source.mode)
         ) {
           await connection.rollback();
           return res.status(404).json({
             error: 'This profile is unavailable.',
           });
+        }
+
+        if (source.mode === 'study_buddy') {
+          const [sharedCourses] = await connection.execute(
+            `SELECT 1
+            FROM profile_courses mine
+            JOIN profile_courses theirs
+              ON theirs.course_id = mine.course_id
+            WHERE mine.profile_id = ?
+              AND theirs.profile_id = ?
+            LIMIT 1`,
+            [profileId, targetProfileId],
+          );
+
+          if (!sharedCourses.length) {
+            await connection.rollback();
+
+            return res.status(422).json({
+              error: 'Study Buddy connections require at least one shared course.',
+            });
+          }
         }
 
         const [blocks] = await connection.execute(
@@ -1129,8 +1150,8 @@ module.exports = function createProfileRoutes(pool) {
         }
 
         const setupErrors = [
-            'Choose an active Friends or Dating profile.',
-            'Complete your gender, settings, and three interest selections first.',
+            'Choose an active Friends, Dating, or Study Buddy profile.',
+            'Add at least one course to your Study Buddy profile.',
         ];
 
         if (setupErrors.includes(error.message)) {
@@ -1243,6 +1264,101 @@ module.exports = function createProfileRoutes(pool) {
       }
     },
   );
+
+  router.get('/:profileId/courses', async (req, res, next) => {
+    try {
+      const [courses] = await pool.execute(
+        `SELECT
+          CAST(c.id AS CHAR) AS id,
+          c.institution_code AS institutionCode,
+          c.course_code AS courseCode,
+          c.title,
+          c.credits,
+          c.catalog_year AS catalogYear
+        FROM profile_courses pc
+        JOIN courses c ON c.id = pc.course_id
+        WHERE pc.profile_id = ?
+        ORDER BY c.institution_code, c.course_code, c.id`,
+        [req.params.profileId],
+      );
+
+      res.json({ courses });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post('/:profileId/courses', requireCsrf, async (req, res, next) => {
+    const body = req.body;
+
+    if (
+      !body ||
+      typeof body !== 'object' ||
+      Array.isArray(body) ||
+      Object.keys(body).some((key) => key !== 'courseId') ||
+      typeof body.courseId !== 'string' ||
+      !/^[1-9]\d{0,19}$/.test(body.courseId)
+    ) {
+      return res.status(400).json({
+        error: 'Provide a valid course ID.',
+      });
+    }
+
+    try {
+      const [courses] = await pool.execute(
+        `SELECT
+          CAST(id AS CHAR) AS id,
+          institution_code AS institutionCode,
+          course_code AS courseCode,
+          title,
+          credits,
+          catalog_year AS catalogYear
+        FROM courses
+        WHERE id = ?`,
+        [body.courseId],
+      );
+
+      if (!courses.length) {
+        return res.status(404).json({ error: 'Course not found.' });
+      }
+
+      await pool.execute(
+        `INSERT INTO profile_courses (profile_id, course_id)
+        VALUES (?, ?)
+        ON DUPLICATE KEY UPDATE course_id = VALUES(course_id)`,
+        [req.params.profileId, body.courseId],
+      );
+
+      res.json({ course: courses[0] });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.delete(
+    '/:profileId/courses/:courseId',
+    requireCsrf,
+    async (req, res, next) => {
+      if (!/^[1-9]\d{0,19}$/.test(req.params.courseId)) {
+        return res.status(400).json({
+          error: 'Invalid course ID.',
+        });
+      }
+
+      try {
+        await pool.execute(
+          `DELETE FROM profile_courses
+          WHERE profile_id = ? AND course_id = ?`,
+          [req.params.profileId, req.params.courseId],
+        );
+
+        res.status(204).end();
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
 
   router.get('/:profileId/interests', async (req, res, next) => {
     try {

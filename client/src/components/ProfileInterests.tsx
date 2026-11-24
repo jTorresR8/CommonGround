@@ -8,6 +8,10 @@ import {
   addProfileMovie,
   addProfileBook,
   removeProfileInterest,
+  getProfileCourses,
+  type SavedCourse,
+  addProfileCourse,
+  removeProfileCourse,
 } from '../api/profileService';
 import {searchCourses, searchMovies, searchInterests, searchBooks, searchLocalBooks, searchMusic,} from '../api/searchService';
 import SearchBar from './SearchBar';
@@ -44,6 +48,7 @@ export default function ProfileInterests({
   const [error, setError] = useState('');
   const [searchType, setSearchType] = useState('interests');
   const [savedSelections, setSavedSelections] = useState<SearchResult[]>([]);
+  const [savedCourses, setSavedCourses] = useState<SavedCourse[]>([]);
   const [profiles, setProfiles] = useState<UserProfile[]>([]);
   const [profileId, setProfileId] = useState('');
   const [profilesLoading, setProfilesLoading] = useState(true);
@@ -53,6 +58,11 @@ export default function ProfileInterests({
   const [searchLoading, setSearchLoading] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
   const searchVersion = useRef(0);
+
+  const activeProfile = profiles.find(
+    (profile) => profile.id === (selectedProfileId ?? profileId),
+  );
+  const isStudyBuddy = activeProfile?.mode === 'study_buddy';
 
   useEffect(() => {
     let cancelled = false;
@@ -82,8 +92,15 @@ export default function ProfileInterests({
     let cancelled = false;
     async function loadInterests() {
       try {
-        const interests = await getProfileInterests(activeProfileId);
-        if (!cancelled) setSavedSelections(interests);
+        const [interests, courses] = await Promise.all([
+          getProfileInterests(activeProfileId),
+          getProfileCourses(activeProfileId),
+        ]);
+
+        if (!cancelled) {
+          setSavedSelections(interests);
+          setSavedCourses(courses);
+        }
       } catch (error) {
         if (!cancelled) setProfileError(
           error instanceof Error ? error.message : 'Unable to load saved interests.',
@@ -175,6 +192,38 @@ export default function ProfileInterests({
       setProfileError('Create and select a profile first.');
       return;
     }
+
+    if (item.courseCode && item.id) {
+      if (!isStudyBuddy) {
+        setProfileError('Courses are only available for Study Buddy profiles.');
+        return;
+      }
+
+      if (savedCourses.some((course) => course.id === item.id)) return;
+
+      setProfileError('');
+      setIsSaving(true);
+
+      try {
+        const course = await addProfileCourse(activeProfileId, item.id);
+
+        setSavedCourses((current) =>
+          current.some((saved) => saved.id === course.id)
+            ? current
+            : [...current, course],
+        );
+
+        onInterestsChanged?.();
+      } catch (error) {
+        setProfileError(
+          error instanceof Error ? error.message : 'Unable to save course.',
+        );
+      } finally {
+        setIsSaving(false);
+      }
+
+      return;
+    }
     // Course and external provider IDs are not local interest IDs.
     const isMovie = item.source === 'tmdb' && !!item.externalId;
     const isBook = item.source === 'openlibrary' && !!item.externalId;
@@ -182,7 +231,7 @@ export default function ProfileInterests({
       !!item.id && !!item.kind && !item.source && !item.courseCode;
 
     if (!isMovie && !isBook && !isLocalInterest) {
-      setProfileError('Saving music and courses is coming next.');
+      setProfileError('Saving music artists is coming next.');
       return;
     }
 
@@ -207,6 +256,30 @@ export default function ProfileInterests({
       onInterestsChanged?.();
     } catch (error) {
       setProfileError(error instanceof Error ? error.message : 'Unable to save interest.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleRemoveCourse = async (courseId: string) => {
+    const activeProfileId = selectedProfileId ?? profileId;
+    if (!activeProfileId || isSaving || interestsLoading) return;
+
+    setProfileError('');
+    setIsSaving(true);
+
+    try {
+      await removeProfileCourse(activeProfileId, courseId);
+
+      setSavedCourses((current) =>
+        current.filter((course) => course.id !== courseId),
+      );
+
+      onInterestsChanged?.();
+    } catch (error) {
+      setProfileError(
+        error instanceof Error ? error.message : 'Unable to remove course.',
+      );
     } finally {
       setIsSaving(false);
     }
@@ -261,7 +334,14 @@ export default function ProfileInterests({
                   value={profileId}
                   disabled={isSaving}
                   onChange={(event) => {
+                    searchVersion.current += 1;
+                    setSearchType('interests');
+                    setResults([]);
+                    setError('');
+                    setSearchLoading(false);
+                    setHasSearched(false);
                     setSavedSelections([]);
+                    setSavedCourses([]);
                     setProfileError('');
                     setInterestsLoading(true);
                     setProfileId(event.target.value);
@@ -281,6 +361,29 @@ export default function ProfileInterests({
         {interestsLoading && <p role="status">Loading saved interests…</p>}
         {isSaving && <p role="status">Saving interest…</p>}
 
+        {isStudyBuddy && savedCourses.length > 0 && (
+          <section aria-label="Saved courses">
+            <h3>Your courses</h3>
+            <div className="profile-saved-interest-list">
+              {savedCourses.map((course) => (
+                <span className="profile-saved-interest" key={course.id}>
+                  {course.courseCode} — {course.title}
+
+                  <button
+                    type="button"
+                    aria-label={`Remove ${course.courseCode}`}
+                    disabled={isSaving || interestsLoading}
+                    onClick={() => void handleRemoveCourse(course.id)}
+                    className="profile-saved-interest-remove"
+                  >
+                    <span aria-hidden="true">×</span>
+                  </button>
+                </span>
+              ))}
+            </div>
+          </section>
+        )}
+
 
         <div className="profile-interest-type">
           <select
@@ -295,7 +398,7 @@ export default function ProfileInterests({
             }}
           >
             <option value="movies">Movies</option>
-            <option value="courses">Courses</option>
+            {isStudyBuddy && <option value="courses">Courses</option>}
             <option value="books">Books</option>
             <option value="music">Music Artists</option>
             <option value="interests">General Interests</option>

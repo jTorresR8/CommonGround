@@ -657,3 +657,68 @@ export async function setProfileActive(
 
   return data.isActive;
 }
+
+export interface SavedCourse {
+  id: string;
+  institutionCode: string;
+  courseCode: string;
+  title: string;
+  credits: string;
+  catalogYear: string;
+}
+
+export async function getProfileCourses(
+  profileId: string,
+): Promise<SavedCourse[]> {
+  const data = await request(
+    `/api/profiles/${encodeURIComponent(profileId)}/courses`,
+  );
+
+  return data.courses;
+}
+
+export async function addProfileCourse(
+  profileId: string,
+  courseId: string,
+): Promise<SavedCourse> {
+  const { csrfToken } = await request('/api/auth/csrf');
+
+  if (typeof csrfToken !== 'string') {
+    throw new Error('Unable to prepare the request. Please try again.');
+  }
+
+  const data = await request(
+    `/api/profiles/${encodeURIComponent(profileId)}/courses`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': csrfToken,
+      },
+      body: JSON.stringify({ courseId }),
+    },
+  );
+
+  return data.course;
+}
+
+export async function removeProfileCourse(
+  profileId: string,
+  courseId: string,
+): Promise<void> {
+  const { csrfToken } = await request('/api/auth/csrf');
+
+  if (typeof csrfToken !== 'string') {
+    throw new Error('Unable to prepare the request. Please try again.');
+  }
+
+  await request(
+    `/api/profiles/${encodeURIComponent(profileId)}/courses/${encodeURIComponent(courseId)}`,
+    {
+      method: 'DELETE',
+      headers: {
+        'X-CSRF-Token': csrfToken,
+      },
+    },
+  );
+}

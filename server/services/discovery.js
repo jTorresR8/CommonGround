@@ -15,47 +15,63 @@ function complete(profile) {
 
 // Internal service. Public routes must authenticate the user and verify profile ownership.
 function rankCandidates(viewer, candidates, compare, options = {}) {
-  if (!viewer.is_active || !['friends', 'dating'].includes(viewer.mode)) {
-    throw new Error('Choose an active Friends or Dating profile.');
+  if (
+    !viewer.is_active ||
+    !['friends', 'dating', 'study_buddy'].includes(viewer.mode)
+  ) {
+    throw new Error('Choose an active Friends, Dating, or Study Buddy profile.');
   }
-  if (!complete(viewer))
-    throw new Error(
-      'Complete your gender, settings, and three interest selections first.',
-    );
-  const minimum = options.minimum ?? Number(viewer.settings.min_compatibility);
-  const overrides = options.overrides ?? viewer.overrideSlugs ?? [];
-  const limit = options.limit ?? 20;
-  const offset = options.offset ?? 0;
-  if (!Number.isInteger(minimum) || minimum < 0 || minimum > 100)
-    throw new Error('Minimum must be 0–100.');
-  if (
-    !Number.isInteger(limit) ||
-    limit < 1 ||
-    limit > 100 ||
-    !Number.isInteger(offset) ||
-    offset < 0
-  )
-    throw new Error('Invalid page size or offset.');
-  if (
-    !Array.isArray(overrides) ||
-    overrides.some(
-      (slug) =>
-        typeof slug !== 'string' || !viewer.selectedSlugs.includes(slug),
+
+  if (viewer.mode === 'study_buddy' && !viewer.courseIds?.length) {
+      throw new Error('Add at least one course to your Study Buddy profile.');
+    }
+    if (!complete(viewer))
+      throw new Error(
+        'Complete your gender, settings, and three interest selections first.',
+      );
+    const minimum = options.minimum ?? Number(viewer.settings.min_compatibility);
+    const overrides = options.overrides ?? viewer.overrideSlugs ?? [];
+    const limit = options.limit ?? 20;
+    const offset = options.offset ?? 0;
+    if (!Number.isInteger(minimum) || minimum < 0 || minimum > 100)
+      throw new Error('Minimum must be 0–100.');
+    if (
+      !Number.isInteger(limit) ||
+      limit < 1 ||
+      limit > 100 ||
+      !Number.isInteger(offset) ||
+      offset < 0
+    )
+      throw new Error('Invalid page size or offset.');
+    if (
+      !Array.isArray(overrides) ||
+      overrides.some(
+        (slug) =>
+          typeof slug !== 'string' || !viewer.selectedSlugs.includes(slug),
+      )
+    ) {
+      throw new Error(
+        'Interest overrides must be explicit selections on your profile.',
+      );
+    }
+    const results = [];
+    for (const candidate of candidates) {
+      if (
+        !candidate.is_active ||
+        candidate.mode !== viewer.mode ||
+        String(candidate.user_id) === String(viewer.user_id) ||
+        !complete(candidate)
+      )
+        continue;
+
+        if (
+    viewer.mode === 'study_buddy' &&
+    !candidate.courseIds?.some((courseId) =>
+      viewer.courseIds.includes(courseId),
     )
   ) {
-    throw new Error(
-      'Interest overrides must be explicit selections on your profile.',
-    );
+    continue;
   }
-  const results = [];
-  for (const candidate of candidates) {
-    if (
-      !candidate.is_active ||
-      candidate.mode !== viewer.mode ||
-      String(candidate.user_id) === String(viewer.user_id) ||
-      !complete(candidate)
-    )
-      continue;
     const eligibility = checkMutualPreferences(
       viewer,
       candidate,

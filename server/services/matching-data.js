@@ -112,11 +112,38 @@ async function loadMatchingProfiles(db, ids) {
     uniqueIds,
   );
   const result = new Map(
-    profiles.map((row) => [String(row.id), { ...row, selectedSlugs: [] }]),
-  );
-  for (const row of selections)
-    result.get(String(row.profile_id)).selectedSlugs.push(row.slug);
-  return result;
-}
+      profiles.map((row) => [
+        String(row.id),
+        { ...row, selectedSlugs: [], courseIds: [] },
+      ]),
+    );
+
+    for (const row of selections) {
+      result.get(String(row.profile_id)).selectedSlugs.push(row.slug);
+    }
+
+    const studyProfileIds = profiles
+      .filter((profile) => profile.mode === 'study_buddy')
+      .map((profile) => String(profile.id));
+
+    if (studyProfileIds.length > 0) {
+      const coursePlaceholders = studyProfileIds.map(() => '?').join(',');
+
+      const [courses] = await db.execute(
+        `SELECT
+          CAST(profile_id AS CHAR) AS profileId,
+          CAST(course_id AS CHAR) AS courseId
+        FROM profile_courses
+        WHERE profile_id IN (${coursePlaceholders})`,
+        studyProfileIds,
+      );
+
+      for (const course of courses) {
+        result.get(course.profileId).courseIds.push(course.courseId);
+      }
+    }
+
+    return result;
+  }
 
 module.exports = { buildCatalog, loadMatchingCatalog, loadMatchingProfiles };
