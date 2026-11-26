@@ -33,6 +33,7 @@ module.exports = function createCatalogRoutes(pool) {
            kind
          FROM interests
          WHERE INSTR(name, ?) > 0
+           ${req.query.scope === 'general' ? "AND kind IN ('category', 'activity', 'topic')" : ''}
          ORDER BY
            (name = ?) DESC,
            (INSTR(name, ?) = 1) DESC,
@@ -87,6 +88,27 @@ module.exports = function createCatalogRoutes(pool) {
       res.status(500).json({
         error: 'Unable to search courses right now.',
       });
+    }
+  });
+
+  router.get(['/movies/local-search', '/music/local-search'], async (req, res, next) => {
+    const text = typeof req.query.q === 'string' && req.query.q.trim();
+    if (!text || text.length > 200) return res.status(400).json({ error: 'Enter 1–200 characters.' });
+    const movie = req.path.startsWith('/movies/');
+    try {
+      const [results] = await pool.execute(
+        `SELECT CAST(i.id AS CHAR) AS id, i.name, s.external_id AS externalId,
+                s.source_name AS source, s.entity_type AS entityType,
+                ${movie ? "DATE_FORMAT(m.release_date, '%Y-%m-%d') AS releaseDate, m.poster_url" : 'm.image_url'} AS imageUrl
+         FROM interests i JOIN interest_sources s ON s.interest_id = i.id
+         LEFT JOIN ${movie ? 'movie_metadata' : 'artist_metadata'} m ON m.interest_id = i.id
+         WHERE s.source_name = ? AND s.entity_type = ? AND INSTR(i.name, ?) > 0
+         ORDER BY (i.name = ?) DESC, (INSTR(i.name, ?) = 1) DESC, i.name, i.id LIMIT 20`,
+        [movie ? 'tmdb' : 'musicbrainz', movie ? 'movie' : 'artist', text, text, text],
+      );
+      res.json({ results });
+    } catch (error) {
+      next(error);
     }
   });
 

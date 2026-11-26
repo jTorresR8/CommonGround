@@ -38,11 +38,12 @@ async function loadMatchingCatalog(db) {
       i.slug,
       i.name,
       i.kind,
-      COALESCE(b.image_url, m.poster_url) AS imageUrl,
+      COALESCE(b.image_url, m.poster_url, a.image_url) AS imageUrl,
       b.authors_json AS authorsJson,
       b.first_publish_year AS firstPublishYear,
       DATE_FORMAT(m.release_date, '%Y-%m-%d') AS releaseDate
     FROM interests i
+    LEFT JOIN artist_metadata a ON a.interest_id = i.id
     LEFT JOIN book_metadata b
       ON b.interest_id = i.id
     LEFT JOIN movie_metadata m
@@ -93,6 +94,8 @@ async function loadMatchingProfiles(db, ids) {
               p.mode,
       p.is_active,
        p.bio,
+       u.is_demo,
+       TIMESTAMPDIFF(YEAR, d.birth_date, CURDATE()) AS age,
        (
          SELECT CAST(photo.id AS CHAR)
          FROM profile_photos photo
@@ -101,6 +104,7 @@ async function loadMatchingProfiles(db, ids) {
          LIMIT 1
        ) AS main_photo_id
      FROM profiles p
+     JOIN users u ON u.id = p.user_id
      LEFT JOIN user_details d ON d.user_id = p.user_id
      WHERE p.id IN (${placeholders})`,
     uniqueIds,

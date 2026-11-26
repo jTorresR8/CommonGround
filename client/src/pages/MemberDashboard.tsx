@@ -1,3 +1,4 @@
+import PersonProfileDialog from '../components/PersonProfileDialog';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -27,6 +28,8 @@ export default function MemberDashboard({ user }: DashboardProps) {
     error?: string;
   } | null>(null);
   const [matchesRefresh, setMatchesRefresh] = useState(0);
+  const [openMatchId, setOpenMatchId] = useState('');
+  const [mobileView, setMobileView] = useState<'matches' | 'messages'>('matches');
   const [selectedChat, setSelectedChat] = useState<{
     matchId: string;
     name: string;
@@ -128,8 +131,9 @@ export default function MemberDashboard({ user }: DashboardProps) {
           return;
         }
 
-        setProfiles(data);
-        setProfileId(data[0].id);
+        const messagingProfiles = data.filter(profile => profile.mode !== 'organizations');
+        setProfiles(messagingProfiles);
+        setProfileId(messagingProfiles[0]?.id ?? '');
       } catch (error) {
         if (!cancelled) {
           setProfileError(
@@ -325,6 +329,8 @@ export default function MemberDashboard({ user }: DashboardProps) {
           <p role="status">Loading your profiles…</p>
         ) : profileError ? (
           <p role="alert">{profileError}</p>
+        ) : profiles.length === 0 ? (
+          <p>Use a friends, dating, or study buddy profile to message your matches.</p>
         ) : (
           <div className="dashboard-profile-control">
             <label htmlFor="dashboard-profile">
@@ -336,6 +342,7 @@ export default function MemberDashboard({ user }: DashboardProps) {
               value={profileId}
               disabled={blocking || unmatching}
               onChange={(event) => {
+                setOpenMatchId('');
                 setSelectedChat(null);
                 setMatchesState(null);
                 setConversationsState(null);
@@ -355,8 +362,19 @@ export default function MemberDashboard({ user }: DashboardProps) {
           </div>
         )}
       </header>
-      <div className="dashboard-layout">
-        <section className="dashboard-panel dashboard-activity" aria-label="Matches">
+      {profileId && <div className="dashboard-layout" data-view={mobileView}>
+        <div className="theme-toggle dashboard-view-tabs" role="group" aria-label="Dashboard view">
+          {(['matches', 'messages'] as const).map(view => (
+            <button key={view} type="button"
+              className={`theme-button${mobileView === view ? ' active' : ''}`}
+              aria-pressed={mobileView === view}
+              aria-controls={`dashboard-${view}`}
+              onClick={() => setMobileView(view)}>
+              {view === 'matches' ? 'Matches' : 'Messages'}
+            </button>
+          ))}
+        </div>
+        <section id="dashboard-matches" className="dashboard-panel dashboard-activity" aria-label="Matches">
           <div className="dashboard-section-heading">
             <div>
               <p className="profile-eyebrow">Stay connected</p>
@@ -393,18 +411,28 @@ export default function MemberDashboard({ user }: DashboardProps) {
                       key={match.matchId}
                       className="dashboard-match-row"
                     >
-                      <div className="dashboard-match-photo dashboard-match-placeholder" aria-hidden="true">
-                        <span className="user-placeholder-icon" />
-                      </div>
+                      <button className="dashboard-match-preview" type="button"
+                        aria-label={`View ${match.displayName}'s full profile${match.isDemo ? ' (fictional demo profile)' : ''}`}
+                        onClick={() => setOpenMatchId(match.matchId)}>
+                        <span className="dashboard-match-photo dashboard-match-placeholder">
+                          {match.photoUrl ? <img src={match.photoUrl} alt="" /> : <span className="user-placeholder-icon" />}
+                        </span>
+                        <span className="dashboard-match-content">
+                          {match.isDemo && <span>Fictional demo profile</span>}
+                          <strong>{match.displayName}{match.age != null && `, ${match.age}`}</strong>
+                          <span className="dashboard-match-meta">{match.mode.replaceAll('_', ' ')} · Mutual match</span>
+                        </span>
+                      </button>
+                      {openMatchId === match.matchId && (
+                        <PersonProfileDialog candidate={match} mode={match.mode} onClose={() => setOpenMatchId('')}
+                          onMessage={setMatchActionMessage} onError={setMatchActionError} />
+                      )}
                       <div className="dashboard-match-content">
-                        <strong>{match.displayName}</strong>
-                        <p className="dashboard-match-meta">
-                          {match.mode.replaceAll('_', ' ')} · Mutual match
-                        </p>
                         <div className="dashboard-match-actions">
                           <button
                         type="button"
                         onClick={() => {
+                          setMobileView('messages');
                           setSelectedChat({
                             matchId: match.matchId,
                             name: match.displayName,
@@ -456,7 +484,22 @@ export default function MemberDashboard({ user }: DashboardProps) {
               )}
         </section>
 
-        <section className="dashboard-panel dashboard-messages" aria-label="Messages">
+        <section id="dashboard-messages" className="dashboard-panel dashboard-messages" aria-label="Messages">
+          {selectedChat && selectedChat.profileId === profileId ? (
+            <>
+              <button type="button" className="dashboard-action-button" onClick={() => setSelectedChat(null)}>← All conversations</button>
+                <ChatPanel
+                  key={`${profileId}:${selectedChat.matchId}`}
+                  matchId={selectedChat.matchId}
+                  name={selectedChat.name}
+                  onMessageSent={() =>
+                    setConversationsRefresh((current) => current + 1)
+                  }
+                  liveRefresh={liveRefresh}
+                />
+            </>
+          ) : (
+            <>
           <div className="dashboard-section-heading">
             <div>
               <p className="profile-eyebrow">Stay connected</p>
@@ -491,10 +534,6 @@ export default function MemberDashboard({ user }: DashboardProps) {
                     <li key={conversation.matchId}>
                       <button
                         type="button"
-                        aria-pressed={
-                          selectedChat?.profileId === profileId &&
-                          selectedChat.matchId === conversation.matchId
-                        }
                         onClick={() => {
                           setSelectedChat({
                             matchId: conversation.matchId,
@@ -524,19 +563,10 @@ export default function MemberDashboard({ user }: DashboardProps) {
                 </p>
               )}
 
-              {selectedChat?.profileId === profileId && (
-                <ChatPanel
-                  key={`${profileId}:${selectedChat.matchId}`}
-                  matchId={selectedChat.matchId}
-                  name={selectedChat.name}
-                  onMessageSent={() =>
-                    setConversationsRefresh((current) => current + 1)
-                  }
-                  liveRefresh={liveRefresh}
-                />
-              )}
+            </>
+          )}
         </section>
-      </div>
+      </div>}
     </div>
   );
 }

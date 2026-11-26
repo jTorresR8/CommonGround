@@ -5,6 +5,7 @@ export type ProfileMode =
   | 'organizations';
 
 export interface UserProfile {
+  bio?: string | null;
   id: string;
   mode: ProfileMode;
   displayName: string;
@@ -52,6 +53,15 @@ export async function getProfiles(): Promise<UserProfile[]> {
       isActive: Boolean(profile.isActive),
     }),
   );
+}
+
+export async function saveProfileBio(profileId: string, bio: string): Promise<void> {
+  const { csrfToken } = await request('/api/auth/csrf');
+  await request(`/api/profiles/${encodeURIComponent(profileId)}/bio`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
+    body: JSON.stringify({ bio }),
+  });
 }
 
 export async function createProfile(
@@ -156,6 +166,31 @@ export async function removeProfileInterest(
       },
     },
   );
+}
+
+export async function addProfileArtist(
+  profileId: string,
+  externalId: string,
+): Promise<SavedInterest> {
+  const { csrfToken } = await request('/api/auth/csrf');
+
+  if (typeof csrfToken !== 'string') {
+    throw new Error('Unable to prepare the request. Please try again.');
+  }
+
+  const data = await request(
+    `/api/profiles/${encodeURIComponent(profileId)}/interests/artist`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': csrfToken,
+      },
+      body: JSON.stringify({ externalId }),
+    },
+  );
+
+  return data.interest;
 }
 
 export async function addProfileMovie(
@@ -275,6 +310,8 @@ export interface DiscoveryInterest {
 }
 
 export interface DiscoveryCandidate {
+  isDemo: boolean;
+  age: number | null;
   profileId: string;
   displayName: string;
   score: number;
@@ -285,6 +322,7 @@ export interface DiscoveryCandidate {
   sharedInterests: string[];
   bio: string;
   photoUrl: string | null;
+  photoUrls: string[];
   interests: DiscoveryInterest[];
 }
 
@@ -294,16 +332,16 @@ export interface ProfilePhoto {
   url: string;
 }
 
-export async function getProfilePhotos(profileId: string): Promise<ProfilePhoto[]> {
-  const data = await request(`/api/profiles/${encodeURIComponent(profileId)}/photos`);
+export async function getProfilePhotos(profileId: string, scope: 'profiles' | 'club-media' = 'profiles'): Promise<ProfilePhoto[]> {
+  const data = await request(`/api/${scope}/${encodeURIComponent(profileId)}/photos`);
   return data.photos;
 }
 
-export async function uploadProfilePhoto(profileId: string, file: File): Promise<ProfilePhoto> {
+export async function uploadProfilePhoto(profileId: string, file: File, scope: 'profiles' | 'club-media' = 'profiles'): Promise<ProfilePhoto> {
   const { csrfToken } = await request('/api/auth/csrf');
   const form = new FormData();
   form.append('photo', file);
-  const data = await request(`/api/profiles/${encodeURIComponent(profileId)}/photos`, {
+  const data = await request(`/api/${scope}/${encodeURIComponent(profileId)}/photos`, {
     method: 'POST',
     headers: { 'X-CSRF-Token': csrfToken },
     body: form,
@@ -311,9 +349,9 @@ export async function uploadProfilePhoto(profileId: string, file: File): Promise
   return data.photo;
 }
 
-export async function deleteProfilePhoto(profileId: string, photoId: string): Promise<void> {
+export async function deleteProfilePhoto(profileId: string, photoId: string, scope: 'profiles' | 'club-media' = 'profiles'): Promise<void> {
   const { csrfToken } = await request('/api/auth/csrf');
-  await request(`/api/profiles/${encodeURIComponent(profileId)}/photos/${encodeURIComponent(photoId)}`, {
+  await request(`/api/${scope}/${encodeURIComponent(profileId)}/photos/${encodeURIComponent(photoId)}`, {
     method: 'DELETE',
     headers: { 'X-CSRF-Token': csrfToken },
   });
@@ -438,6 +476,13 @@ export async function dismissAdminReport(reportId: string): Promise<void> {
 }
 
 export interface ProfileMatch {
+  isDemo: boolean;
+  photoUrl: string | null;
+  photoUrls: string[];
+  interests: DiscoveryInterest[];
+  score: number;
+  age: number | null;
+  bio: string | null;
   matchId: string;
   profileId: string;
   displayName: string;

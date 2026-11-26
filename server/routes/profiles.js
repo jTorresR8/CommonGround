@@ -1,8 +1,10 @@
 const express = require('express');
 const requireAuth = require('../middleware/requireAuth');
 const requireCsrf = require('../middleware/requireCsrf');
-const { discoverProfiles } = require('../services/discovery');
+const { loadMatchingProfiles, loadMatchingCatalog } = require('../services/matching-data');
+const { discoverProfiles, addProfileDetails } = require('../services/discovery');
 const { importMovie } = require('../services/import-movie');
+const { importArtist } = require('../services/import-artist');
 const { importBook } = require('../services/import-book');
 const { deletePhoto } = require('../services/profile-photo-storage');
 
@@ -611,12 +613,31 @@ module.exports = function createProfileRoutes(pool) {
     }
   });
 
+  router.put('/:profileId/bio', requireCsrf, async (req, res, next) => {
+    const bio = req.body?.bio;
+    if (req.ownedProfileMode === 'organizations') {
+      return res.status(400).json({ error: 'Select a personal profile to edit its bio.' });
+    }
+    if (typeof bio !== 'string' || Buffer.byteLength(bio.trim(), 'utf8') > 65535) {
+      return res.status(400).json({ error: 'Enter a shorter text bio.' });
+    }
+    try {
+      await pool.execute('UPDATE profiles SET bio = ? WHERE id = ? AND user_id = ?',
+        [bio.trim() || null, req.params.profileId, req.session.userId]);
+      return res.sendStatus(204);
+    } catch (error) {
+      return next(error);
+    }
+  });
+
   router.get('/:profileId/matches', async (req, res, next) => {
     try {
       const [matches] = await pool.execute(
         `SELECT
            CAST(m.id AS CHAR) AS matchId,
            CAST(other.id AS CHAR) AS profileId,
+           other.bio,
+           TIMESTAMPDIFF(YEAR, d.birth_date, CURDATE()) AS age,
            COALESCE(d.display_name, other.display_name) AS displayName,
            other.mode,
            m.created_at AS matchedAt
@@ -646,7 +667,16 @@ module.exports = function createProfileRoutes(pool) {
         [req.params.profileId, req.session.userId],
       );
 
-      res.json({ matches });
+      if (!matches.length) return res.json({ matches });
+      const profiles = await loadMatchingProfiles(pool, [req.params.profileId, ...matches.map(match => match.profileId)]);
+      const viewer = profiles.get(req.params.profileId);
+      if (!viewer) return res.sendStatus(404);
+      const { compare, interestDetails } = await loadMatchingCatalog(pool);
+      const scored = matches.filter(match => profiles.has(match.profileId)).map(match => ({
+        ...match,
+        score: compare(viewer.selectedSlugs, profiles.get(match.profileId).selectedSlugs).score,
+      }));
+      res.json({ matches: await addProfileDetails(pool, scored, viewer, profiles, interestDetails) });
     } catch (error) {
       next(error);
     }
@@ -1164,9 +1194,66 @@ module.exports = function createProfileRoutes(pool) {
   });
 
     router.post(
+    '/:profileId/interests/artist',
+    requireCsrf,
+    async (req, res, next) => {
+      if (req.ownedProfileMode === 'organizations') {
+        return res.status(400).json({ error: 'Choose a general interest for this profile.' });
+      }
+      const body = req.body;
+
+      if (
+        !body ||
+        typeof body !== 'object' ||
+        Array.isArray(body) ||
+        Object.keys(body).some((key) => key !== 'externalId') ||
+        typeof body.externalId !== 'string' ||
+        !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(body.externalId)
+      ) {
+        return res.status(400).json({
+          error: 'Provide a valid MusicBrainz artist ID.',
+        });
+      }
+
+      let connection;
+
+      try {
+        connection = await pool.getConnection();
+
+        const interestId = await importArtist(
+          connection,
+          body.externalId,
+        );
+
+        await connection.execute(
+          `INSERT INTO profile_interests (profile_id, interest_id)
+           VALUES (?, ?)
+           ON DUPLICATE KEY UPDATE interest_id = VALUES(interest_id)`,
+          [req.params.profileId, interestId],
+        );
+
+        const [rows] = await connection.execute(
+          `SELECT CAST(id AS CHAR) AS id, slug, name, kind
+           FROM interests WHERE id = ?`,
+          [interestId],
+        );
+
+        res.json({ interest: rows[0] });
+      } catch (error) {
+        next(error);
+      } finally {
+        if (connection) connection.release();
+      }
+    },
+  );
+
+router.post(
     '/:profileId/interests/movie',
     requireCsrf,
     async (req, res, next) => {
+      if (req.ownedProfileMode === 'organizations') {
+        return res.status(400).json({ error: 'Choose a general interest for this profile.' });
+      }
       const body = req.body;
 
       if (
@@ -1218,6 +1305,9 @@ module.exports = function createProfileRoutes(pool) {
     '/:profileId/interests/book',
     requireCsrf,
     async (req, res, next) => {
+      if (req.ownedProfileMode === 'organizations') {
+        return res.status(400).json({ error: 'Choose a general interest for this profile.' });
+      }
       const body = req.body;
 
       if (
@@ -1367,8 +1457,9 @@ module.exports = function createProfileRoutes(pool) {
          FROM profile_interests pi
          JOIN interests i ON i.id = pi.interest_id
          WHERE pi.profile_id = ?
+           AND (? <> 'organizations' OR i.kind IN ('category','activity','topic'))
          ORDER BY i.name, i.id`,
-        [req.params.profileId],
+        [req.params.profileId, req.ownedProfileMode],
       );
 
       res.json({ interests });
@@ -1407,6 +1498,10 @@ module.exports = function createProfileRoutes(pool) {
           return res.status(404).json({
             error: 'Interest not found.',
           });
+        }
+
+        if (req.ownedProfileMode === 'organizations' && !['category','activity','topic'].includes(rows[0].kind)) {
+          return res.status(400).json({ error: 'Choose a general interest for this profile.' });
         }
 
         // Adding the same interest twice keeps one saved selection.

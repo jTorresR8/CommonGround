@@ -5,6 +5,7 @@ import {
   getProfileInterests,
   addProfileInterest,
   type UserProfile,
+  addProfileArtist,
   addProfileMovie,
   addProfileBook,
   removeProfileInterest,
@@ -13,7 +14,7 @@ import {
   addProfileCourse,
   removeProfileCourse,
 } from '../api/profileService';
-import {searchCourses, searchMovies, searchInterests, searchBooks, searchLocalBooks, searchMusic,} from '../api/searchService';
+import {searchCourses, searchMovies, searchInterests, searchBooks, searchLocalMedia, searchMusic,} from '../api/searchService';
 import SearchBar from './SearchBar';
 import ResultCard from './ResultCard';
 
@@ -62,6 +63,7 @@ export default function ProfileInterests({
   const activeProfile = profiles.find(
     (profile) => profile.id === (selectedProfileId ?? profileId),
   );
+  const generalOnly = activeProfile?.mode === 'organizations';
   const isStudyBuddy = activeProfile?.mode === 'study_buddy';
 
   useEffect(() => {
@@ -126,15 +128,16 @@ export default function ProfileInterests({
     setResults([]);
 
     try {
-      if (searchType === 'books') {
-        const externalRequest = searchBooks(query).then(
+      if (searchType === 'books' || searchType === 'movies' || searchType === 'music') {
+        const provider = { books: searchBooks, movies: searchMovies, music: searchMusic }[searchType];
+        const externalRequest = provider(query).then(
           (data) => ({ ok: true as const, data }),
           (error: unknown) => ({ ok: false as const, error }),
         );
         let localResults: SearchResult[] = [];
         let localFailed = false;
         try {
-          const local = await searchLocalBooks(query);
+          const local = await searchLocalMedia(searchType, query);
           localResults = local.results;
         } catch { localFailed = true; }
         if (version !== searchVersion.current) return;
@@ -144,37 +147,35 @@ export default function ProfileInterests({
         if (version !== searchVersion.current) return;
         if (!external.ok) {
           const reason = external.error instanceof Error
-            ? external.error.message : 'The external book service is unavailable.';
+            ? external.error.message : 'The external catalog is unavailable.';
           setError(localResults.length
-            ? `Saved books are shown. Couldn’t load additional books: ${reason}`
-            : localFailed ? 'Unable to load saved or additional books. Please try again.' : reason);
+            ? `Saved results are shown. Couldn’t load additional results: ${reason}`
+            : localFailed ? 'Unable to load saved or additional results. Please try again.' : reason);
           return;
         }
         const combined = new Map<string, SearchResult>();
-        for (const book of localResults) {
-          if (book.externalId) combined.set(book.externalId, book);
+        for (const item of localResults) {
+          if (item.externalId) combined.set(item.externalId, item);
         }
         const externalResults: SearchResult[] = external.data.results;
-        for (const book of externalResults) {
-          if (!book.externalId) continue;
-          const existing = combined.get(book.externalId);
-          combined.set(book.externalId, {
-            ...existing, ...book,
-            id: existing?.id ?? book.id,
-            authors: book.authors?.length ? book.authors : existing?.authors,
-            firstPublishYear: book.firstPublishYear ?? existing?.firstPublishYear,
-            imageUrl: book.imageUrl ?? existing?.imageUrl,
+        for (const item of externalResults) {
+          if (!item.externalId) continue;
+          const existing = combined.get(item.externalId);
+          combined.set(item.externalId, {
+            ...existing, ...item,
+            id: existing?.id ?? item.id,
+            authors: item.authors?.length ? item.authors : existing?.authors,
+            firstPublishYear: item.firstPublishYear ?? existing?.firstPublishYear,
+            imageUrl: existing?.imageUrl ?? item.imageUrl,
           });
         }
         setResults([...combined.values()]);
-        if (localFailed) setError('Saved-book search is unavailable. Showing external results.');
+        if (localFailed) setError('Saved catalog search is unavailable. Showing external results.');
         return;
       }
       let data;
       if (searchType === 'courses') data = await searchCourses(query);
-      else if (searchType === 'movies') data = await searchMovies(query);
-      else if (searchType === 'music') data = await searchMusic(query);
-      else data = await searchInterests(query);
+      else data = await searchInterests(query, generalOnly);
       if (version !== searchVersion.current) return;
       setResults(data.results);
     } catch (error) {
@@ -225,13 +226,14 @@ export default function ProfileInterests({
       return;
     }
     // Course and external provider IDs are not local interest IDs.
+    const isArtist = item.source === 'musicbrainz' && !!item.externalId;
     const isMovie = item.source === 'tmdb' && !!item.externalId;
     const isBook = item.source === 'openlibrary' && !!item.externalId;
     const isLocalInterest =
       !!item.id && !!item.kind && !item.source && !item.courseCode;
 
-    if (!isMovie && !isBook && !isLocalInterest) {
-      setProfileError('Saving music artists is coming next.');
+    if (!isArtist && !isMovie && !isBook && !isLocalInterest) {
+      setProfileError('Choose a valid search result.');
       return;
     }
 
@@ -244,7 +246,11 @@ export default function ProfileInterests({
     setProfileError('');
     setIsSaving(true);
     try {
-      const interest = isMovie
+      const interest = item.id && (isArtist || isMovie || isBook)
+        ? await addProfileInterest(activeProfileId, item.id)
+        : isArtist
+        ? await addProfileArtist(activeProfileId, item.externalId!)
+        : isMovie
         ? await addProfileMovie(activeProfileId, item.externalId!)
         : isBook
           ? await addProfileBook(activeProfileId, item.externalId!)
@@ -397,10 +403,10 @@ export default function ProfileInterests({
               setHasSearched(false);
             }}
           >
-            <option value="movies">Movies</option>
+            {!generalOnly && <option value="movies">Movies</option>}
             {isStudyBuddy && <option value="courses">Courses</option>}
-            <option value="books">Books</option>
-            <option value="music">Music Artists</option>
+            {!generalOnly && <option value="books">Books</option>}
+            {!generalOnly && <option value="music">Music Artists</option>}
             <option value="interests">General Interests</option>
           </select>
         </div>

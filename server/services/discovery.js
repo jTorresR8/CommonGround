@@ -200,16 +200,45 @@ async function discoverProfiles(db, profileId, options = {}) {
     options,
   );
 
-  const viewerInterests = new Set(viewer.selectedSlugs);
-
   return {
     ...discovery,
-    results: discovery.results.map((match) => {
+    results: await addProfileDetails(db, discovery.results, viewer, profiles, interestDetails),
+  };
+}
+
+async function addProfileDetails(db, matches, viewer, profiles, interestDetails) {
+  const resultIds = matches.map((match) => match.profileId);
+  const photoUrlsByProfile = new Map();
+
+  if (resultIds.length > 0) {
+    const placeholders = resultIds.map(() => '?').join(', ');
+    const [photos] = await db.execute(
+      `SELECT CAST(profile_id AS CHAR) AS profileId, CAST(id AS CHAR) AS photoId
+      FROM profile_photos
+      WHERE profile_id IN (${placeholders})
+      ORDER BY profile_id, position, id`,
+      resultIds,
+    );
+
+    for (const { profileId, photoId } of photos) {
+      if (!photoUrlsByProfile.has(profileId)) {
+        photoUrlsByProfile.set(profileId, []);
+      }
+      photoUrlsByProfile.get(profileId).push(`/api/photos/${photoId}`);
+    }
+  }
+
+  const viewerInterests = new Set(viewer.selectedSlugs);
+
+  return matches.map((match) => {
       const candidate = profiles.get(match.profileId);
 
       return {
         ...match,
+        age: candidate.age ?? null,
+        isDemo: Boolean(Number(candidate.is_demo)),
         bio: candidate.bio ?? '',
+        photoUrls: photoUrlsByProfile.get(String(match.profileId)) ?? [],
         photoUrl: candidate.main_photo_id
           ? `/api/photos/${candidate.main_photo_id}`
           : null,
@@ -218,7 +247,6 @@ async function discoverProfiles(db, profileId, options = {}) {
           isShared: viewerInterests.has(slug),
         })),
       };
-    }),
-  };
+    });
 }
-module.exports = { rankCandidates, discoverProfiles };
+module.exports = { rankCandidates, discoverProfiles, addProfileDetails };

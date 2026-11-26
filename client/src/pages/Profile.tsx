@@ -11,6 +11,7 @@ import {
   type Gender,
   setProfileActive,
 } from '../api/profileService';
+import ProfileBioEditor from '../components/ProfileBioEditor';
 import ProfileInterests from '../components/ProfileInterests';
 import ProfilePhotoManager from '../components/ProfilePhotoManager';
 import ProfileShowcase from '../components/ProfileShowcase';
@@ -360,16 +361,17 @@ function Profile() {
           <div className={`profile-editor-workspace${photoManagerOpen ? ' photo-manager-open' : ''}`}>
             {photoManagerOpen && (
               <ProfilePhotoManager
+                key={selectedProfile.id}
                 profileId={selectedProfile.id}
                 onCancel={() => setPhotoManagerOpen(false)}
                 onSaved={() => {
-                  setPhotoManagerOpen(false);
                   setProfileRefreshKey((current) => current + 1);
                 }}
               />
             )}
             <div className="profile-editor-card-column">
               <ProfileShowcase
+                key={selectedProfile.id}
                 profileId={selectedProfile.id}
                 displayName={selectedProfile.displayName}
                 mode={selectedProfile.mode}
@@ -509,6 +511,13 @@ function Profile() {
               {detailsError && <p role="alert">{detailsError}</p>}
               {detailsMessage && <p role="status">{detailsMessage}</p>}
             </form>
+          )}
+
+          {detailsEditorOpen && selectedProfile.mode !== 'organizations' && (
+            <ProfileBioEditor key={`bio-${selectedProfile.id}`} profile={selectedProfile}
+              onSaved={bio => setProfiles(current => current.map(profile =>
+                profile.id === selectedProfile.id ? { ...profile, bio } : profile
+              ))} />
           )}
 
           <LocationSettings />

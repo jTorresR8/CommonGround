@@ -18,6 +18,7 @@ const { Server } = require('socket.io');
 const createAdminRoutes = require('./routes/admin');
 const createProfilePhotoRoutes = require('./routes/profile-photos');
 const createPhotoRoutes = require('./routes/photos');
+const createClubRoutes = require('./routes/clubs');
 
 const corsOptions = {
   origin: (origin, callback) => {
@@ -81,6 +82,8 @@ async function startServer() {
   app.use('/api/admin', createAdminRoutes(pool));
   // Authentication and protected profile routes will go here.
 
+  app.use('/api/club-media', createProfilePhotoRoutes(pool, 'club'));
+  app.use('/api/clubs', createClubRoutes(pool));
   app.use('/api/profiles', createProfileRoutes(pool));
   app.use('/api/profiles', createProfilePhotoRoutes(pool));
   app.use('/api/photos', createPhotoRoutes(pool));

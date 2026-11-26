@@ -1,16 +1,17 @@
+import useClubDiscovery from '../components/useClubDiscovery';
+import { DiscoveryCard, DiscoveryActions } from '../components/DiscoveryCard';
+import OrganizationProfileDialog from '../components/OrganizationProfileDialog';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   getDiscovery,
   getProfiles,
-  reportProfile,
   saveProfileDecision,
   type DiscoveryResponse,
   type UserProfile,
-  type DiscoveryInterest,
 } from '../api/profileService';
 import type { User } from '../App';
-import ProfilePhotoImage from '../components/ProfilePhotoImage';
+import PersonProfileDialog from '../components/PersonProfileDialog';
 
 interface HomeProps {
   user: User | null;
@@ -26,45 +27,18 @@ interface DiscoveryState {
 
 type SwipeDirection = 'left' | 'right' | null;
 
-function getInterestCategory(interest: DiscoveryInterest) {
-  const { kind, slug } = interest;
-
-  if (
-    kind === 'artist' ||
-    kind === 'song' ||
-    slug.startsWith('music-') ||
-    slug.startsWith('musicbrainz-') ||
-    slug.startsWith('topic-jazz') ||
-    slug.startsWith('topic-k-pop') ||
-    slug.startsWith('topic-j-pop')
-  ) {
-    return 'Music';
+function savedMinimum(profileId: string) {
+  try {
+    const value = localStorage.getItem(`discovery.minimumScore.${profileId}`);
+    if (value !== null && /^(100|[1-9]?[0-9])$/.test(value)) return Number(value);
+  } catch {
+    // Storage may be unavailable in private browsing.
   }
-
-  if (
-    kind === 'movie' ||
-    slug.startsWith('tmdb-') ||
-    slug.startsWith('movie-')
-  ) {
-    return 'Movies';
-  }
-
-  if (
-    kind === 'book' ||
-    slug.startsWith('openlibrary-') ||
-    slug.startsWith('book-') ||
-    slug === 'topic-mystery-fiction'
-  ) {
-    return 'Books';
-  }
-
-  if (kind === 'course') return 'Courses';
-
-  return 'General Interests';
+  return 50;
 }
 
 export default function Home({ user }: HomeProps) {
-  const profileDialog = useRef<HTMLDialogElement>(null);
+  const [openProfile, setOpenProfile] = useState<string | null>(null);
   const [profiles, setProfiles] = useState<UserProfile[]>([]);
   const [profileId, setProfileId] = useState('');
   const [profilesLoading, setProfilesLoading] = useState(Boolean(user));
@@ -90,6 +64,7 @@ export default function Home({ user }: HomeProps) {
 
         setProfiles(activeProfiles);
         setProfileId(activeProfiles[0]?.id ?? '');
+        setMinimumScore(savedMinimum(activeProfiles[0]?.id ?? ''));
         }
       } catch (error) {
         if (!cancelled) {
@@ -108,8 +83,12 @@ export default function Home({ user }: HomeProps) {
     };
   }, [user]);
 
+  const [matchingOnly, setMatchingOnly] = useState(true);
+  const selectedProfile = profiles.find(profile => profile.id === profileId);
+  const showingClubs = selectedProfile?.mode === 'organizations';
+
   useEffect(() => {
-    if (!profileId) return;
+    if (!profileId || showingClubs) return;
 
     let cancelled = false;
     const timeout = window.setTimeout(async () => {
@@ -133,15 +112,17 @@ export default function Home({ user }: HomeProps) {
       cancelled = true;
       window.clearTimeout(timeout);
     };
-  }, [profileId, minimumScore, discoveryRefresh]);
+  }, [profileId, minimumScore, discoveryRefresh, showingClubs]);
 
-  const selectedProfile = profiles.find((profile) => profile.id === profileId);
+
+  const clubDeck = useClubDiscovery(showingClubs ? profileId : undefined);
+  const eligibleClubs = matchingOnly ? clubDeck.clubs?.filter(item => Number(item.sharedCount) > 0) : clubDeck.clubs;
+  const club = eligibleClubs?.[0];
   const currentDiscovery =
     discovery?.profileId === profileId && discovery.minimum === minimumScore
       ? discovery
       : undefined;
   const candidate = currentDiscovery?.data?.results[0];
-
   const remainingCards = currentDiscovery?.data?.results.length ?? 0;
   const hasMoreCards = currentDiscovery?.data?.hasMore ?? false;
   const loadMoreError = currentDiscovery?.loadMoreError;
@@ -240,23 +221,6 @@ export default function Home({ user }: HomeProps) {
     loadMoreError,
   ]);
 
-  const interestSections = [
-    'Music',
-    'Movies',
-    'Books',
-    'Courses',
-    'General Interests',
-  ].map((label) => ({
-    label,
-    items: (candidate?.interests ?? [])
-      .filter((interest) => getInterestCategory(interest) === label)
-      .sort(
-        (first, second) =>
-          Number(second.isShared) - Number(first.isShared) ||
-          first.name.localeCompare(second.name),
-      ),
-  })).filter((section) => section.items.length > 0);
-
   async function handleDecision(decision: 'connect' | 'skip') {
     if (!candidate || !profileId || decisionSaving) return;
 
@@ -330,24 +294,6 @@ export default function Home({ user }: HomeProps) {
     }
   }
 
-  async function handleReport() {
-    if (!candidate) return;
-    const comment = window.prompt('Add an optional comment for the administrator:');
-    if (comment === null) return;
-    try {
-      await reportProfile(
-        candidate.profileId,
-        'Inappropriate or suspicious profile',
-        comment,
-      );
-      setDecisionMessage('Profile reported for administrator review.');
-    } catch (reportError) {
-      setDecisionError(
-        reportError instanceof Error ? reportError.message : 'Unable to report profile.',
-      );
-    }
-  }
-
   if (!user) {
     return (
       <section className="home-landing">
@@ -366,15 +312,78 @@ export default function Home({ user }: HomeProps) {
     <section className="matching-page">
       <header className="matching-hero">
         <div>
-          <p className="profile-eyebrow">Discover your people</p>
+          <p className="profile-eyebrow">{showingClubs ? 'Discover organizations' : 'Discover your people'}</p>
           <h2>Find your match</h2>
-          <p>Choose a profile mode and explore people with shared interests.</p>
+          {!showingClubs && <p>Choose a profile mode and explore people with shared interests.</p>}
         </div>
       </header>
 
       <div className="matching-workspace">
+        <aside className="matching-compatibility" aria-label="Matching controls">
+          <div className="matching-profile-control">
+            <label htmlFor="matching-profile">Match as</label>
+            <select
+              id="matching-profile"
+              value={profileId}
+              onChange={(event) => {
+                setDiscovery(null);
+                setSwipeDirection(null);
+                setProfileId(event.target.value);
+                setMinimumScore(savedMinimum(event.target.value));
+              }}
+              disabled={profilesLoading || profiles.length === 0 || decisionSaving}
+            >
+              {profiles.map((profile) => (
+                <option key={profile.id} value={profile.id}>
+                  {profile.displayName} — {profile.mode.replaceAll('_', ' ')}
+                </option>
+              ))}
+            </select>
+          </div>
+          {selectedProfile?.mode === 'organizations' && (
+            <div className="matching-profile-control">
+              <div role="group" aria-label="Filter organizations" className="organization-filters">
+                <button type="button" className={`theme-button${matchingOnly ? ' active' : ''}`}
+                  aria-pressed={matchingOnly} onClick={() => setMatchingOnly(true)}>Matching interest organizations</button>
+                <button type="button" className={`theme-button${matchingOnly ? '' : ' active'}`}
+                  aria-pressed={!matchingOnly} onClick={() => setMatchingOnly(false)}>All organizations</button>
+              </div>
+            </div>
+          )}
+          {!showingClubs && <div className="matching-score-control">
+            <p className="profile-eyebrow">Compatibility</p>
+            <label htmlFor="matching-score">Minimum score</label>
+            <strong>{minimumScore}%</strong>
+            <input
+              id="matching-score"
+              type="range"
+              min="0"
+              max="100"
+              value={minimumScore}
+              onChange={(event) => {
+                setSwipeDirection(null);
+                setMinimumScore(Number(event.target.value));
+                try {
+                  localStorage.setItem(`discovery.minimumScore.${profileId}`, event.target.value);
+                } catch {
+                  // The current session can still use the selected score.
+                }
+              }}
+            />
+            <p>Show profiles that meet or exceed this score.</p>
+          </div>}
+        </aside>
         <main className="matching-stage" aria-live="polite">
-          {profilesLoading ? (
+          {showingClubs ? (
+            club ? <><DiscoveryCard key={club.id} name={club.name} mode="Organization"
+              photoUrl={club.coverId ? `/api/clubs/images/${club.coverId}` : null}
+              summary={`${club.sharedCount} shared ${Number(club.sharedCount) === 1 ? 'interest' : 'interests'}`}
+              busy={clubDeck.busy} onOpen={() => setOpenProfile(`club-${club.id}`)} />
+              {openProfile === `club-${club.id}` && <OrganizationProfileDialog club={club} onClose={() => setOpenProfile(null)} />}
+            </>
+            : clubDeck.clubs ? <div className="matching-empty"><h3>{matchingOnly ? 'No new organizations share your interests.' : 'No new organizations to discover.'}</h3></div>
+            : !clubDeck.error && <p role="status">Finding clubs…</p>
+          ) : profilesLoading ? (
             <p role="status">Loading your profiles…</p>
           ) : profileError ? (
             <p className="dashboard-alert" role="alert">{profileError}</p>
@@ -399,149 +408,15 @@ export default function Home({ user }: HomeProps) {
             </div>
           ) : candidate ? (
             <>
-              <button
-                key={candidate.profileId}
-                type="button"
-                className={`swipe-card discovery-photo-card${swipeDirection ? ` swipe-${swipeDirection}` : ''}`}
-                disabled={decisionSaving}
-                aria-label={`View ${candidate.displayName}'s full profile`}
-                onClick={() => profileDialog.current?.showModal()}
-              >
-                {candidate.photoUrl ? (
-                  <ProfilePhotoImage
-                    key={candidate.photoUrl}
-                    src={candidate.photoUrl}
-                    alt={`${candidate.displayName}'s profile photo`}
-                    className="discovery-card-photo"
-                  />
-                ) : (
-                  <span className="discovery-card-placeholder" aria-hidden="true">
-                    <span className="user-placeholder-icon" />
-                  </span>
-                )}
-                <span className="discovery-card-overlay">
-                  <span className="discovery-card-mode">{selectedProfile.mode.replaceAll('_', ' ')}</span>
-                  <span className="discovery-card-name">{candidate.displayName}</span>
-                  <span className="discovery-card-score">{candidate.score}% compatible</span>
-                  <span className="discovery-card-shared">
-                    {candidate.interests.filter((interest) => interest.isShared).slice(0, 3).map((interest) => (
-                      <span key={interest.id}>{interest.name}</span>
-                    ))}
-                  </span>
-                  <span className="discovery-card-hint">View full profile ↗</span>
-                </span>
-              </button>
-              <dialog
-                key={`profile-${candidate.profileId}`}
-                ref={profileDialog}
-                className="discovery-profile-dialog"
-                aria-label={`${candidate.displayName}'s full profile`}
-              >
-                <form method="dialog" className="discovery-dialog-toolbar">
-                  <button type="submit">Close</button>
-                </form>
-                <article className="discovery-expanded-profile">
-              {'photoUrl' in candidate &&
-                typeof candidate.photoUrl === 'string' &&
-                candidate.photoUrl.length > 0 ? (
-                <ProfilePhotoImage
-                  key={candidate.photoUrl}
-                  src={candidate.photoUrl}
-                  alt={`${candidate.displayName}'s profile photo`}
-                />
-              ) : (
-                <div
-                  className="swipe-card-placeholder"
-                  aria-hidden="true"
-                >
-                  <span className="user-placeholder-icon" />
-                </div>
+              <DiscoveryCard key={candidate.profileId} name={candidate.displayName} age={candidate.age} isDemo={candidate.isDemo} mode={selectedProfile.mode.replaceAll('_', ' ')}
+                photoUrl={candidate.photoUrl} summary={`${candidate.score}% compatible`}
+                interests={candidate.interests.filter(interest => interest.isShared)}
+                swipeDirection={swipeDirection} busy={decisionSaving}
+                onOpen={() => setOpenProfile(`person-${candidate.profileId}`)} />
+              {openProfile === `person-${candidate.profileId}` && (
+                <PersonProfileDialog candidate={candidate} mode={selectedProfile.mode} busy={decisionSaving}
+                  onClose={() => setOpenProfile(null)} onMessage={setDecisionMessage} onError={setDecisionError} />
               )}
-              <div className="swipe-card-content">
-                <span>{selectedProfile.mode.replaceAll('_', ' ')}</span>
-                <h3>{candidate.displayName}</h3>
-                <strong>{candidate.score}% compatible</strong>
-                {candidate.bio && <p>{candidate.bio}</p>}
-                {interestSections.length > 0 && (
-                  <div className="swipe-card-interest-sections">
-                    {interestSections.map((section) => (
-                      <section key={section.label}>
-                        <h4>{section.label}</h4>
-                        <div className="swipe-card-interests">
-                          {section.items.map((interest) => (
-                            <span
-                              key={interest.id}
-                              className={[
-                                'interest-bubble',
-                                interest.isShared
-                                  ? 'interest-bubble-shared'
-                                  : 'interest-bubble-other',
-                                ['book', 'movie'].includes(interest.kind)
-                                  ? 'interest-bubble-book'
-                                  : '',
-                              ].join(' ')}
-                              title={
-                                interest.isShared
-                                  ? 'You both selected this interest'
-                                  : 'An interest on their profile'
-                              }
-                            >
-                              {['book', 'movie'].includes(interest.kind) && interest.imageUrl && (
-                                <img
-                                  key={interest.imageUrl}
-                                  className="interest-book-cover"
-                                  src={interest.imageUrl}
-                                  alt={
-                                    interest.kind === 'movie'
-                                      ? `Poster for ${interest.name}`
-                                      : `Cover of ${interest.name}`
-                                  }
-                                  loading="lazy"
-                                  onError={(event) => {
-                                    event.currentTarget.hidden = true;
-                                  }}
-                                />
-                              )}
-
-                              <span className="interest-bubble-details">
-                                <span className="interest-bubble-name">
-                                  {interest.isShared && <span aria-hidden="true">✓ </span>}
-                                  {interest.name}
-                                </span>
-
-                                {interest.kind === 'book' && (
-                                  <span className="interest-book-subtitle">
-                                    {[
-                                      interest.authors?.join(', '),
-                                      interest.firstPublishYear,
-                                    ].filter(Boolean).join(' · ')}
-                                  </span>
-                                )}
-
-                                {interest.kind === 'movie' && interest.releaseDate && (
-                                  <span className="interest-book-subtitle">
-                                    {interest.releaseDate.slice(0, 4)}
-                                  </span>
-                                )}
-                              </span>
-                            </span>
-                          ))}
-                        </div>
-                      </section>
-                    ))}
-                  </div>
-                )}
-              </div>
-                <button
-                  type="button"
-                  className="matching-report-button"
-                  onClick={() => void handleReport()}
-                  disabled={decisionSaving}
-                >
-                  Report profile
-                </button>
-                </article>
-              </dialog>
             </>
           ) : currentDiscovery.data?.hasMore ? (
             <p role="status">
@@ -558,73 +433,21 @@ export default function Home({ user }: HomeProps) {
           )}
         </main>
 
-        <aside className="matching-compatibility" aria-label="Matching controls">
-          <div className="matching-profile-control">
-            <label htmlFor="matching-profile">Match as</label>
-            <select
-              id="matching-profile"
-              value={profileId}
-              onChange={(event) => {
-                setDiscovery(null);
-                setSwipeDirection(null);
-                setProfileId(event.target.value);
-              }}
-              disabled={profilesLoading || profiles.length === 0 || decisionSaving}
-            >
-              {profiles.map((profile) => (
-                <option key={profile.id} value={profile.id}>
-                  {profile.displayName} — {profile.mode.replaceAll('_', ' ')}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="matching-score-control">
-            <p className="profile-eyebrow">Compatibility</p>
-            <label htmlFor="matching-score">Minimum score</label>
-            <strong>{minimumScore}%</strong>
-            <input
-              id="matching-score"
-              type="range"
-              min="0"
-              max="100"
-              value={minimumScore}
-              onChange={(event) => {
-                setSwipeDirection(null);
-                setMinimumScore(Number(event.target.value));
-              }}
-            />
-            <p>Show profiles that meet or exceed this score.</p>
-          </div>
-        </aside>
       </div>
 
-      {candidate && (
-        <div className="swipe-actions" aria-label="Match decision">
-          <button
-            type="button"
-            className="swipe-decline"
-            aria-label="Decline profile"
-            disabled={decisionSaving}
-            onClick={() => void handleDecision('skip')}
-          >
-            ×
-          </button>
-          <span>
-            {currentDiscovery?.data?.total ?? 0}
-            {' '}people to explore
-          </span>
-          <button
-            type="button"
-            className="swipe-accept"
-            aria-label="Accept profile"
-            disabled={decisionSaving}
-            onClick={() => void handleDecision('connect')}
-          >
-            ✓
-          </button>
-        </div>
+      {showingClubs && club && eligibleClubs && (
+        <DiscoveryActions busy={clubDeck.busy} countLabel={`${eligibleClubs.length} ${eligibleClubs.length === 1 ? 'club' : 'clubs'} to explore`}
+          acceptLabel={`Match with ${club.name}`} skipLabel={`Skip ${club.name}`}
+          onAccept={() => void clubDeck.matchClub(club)} onSkip={() => clubDeck.skip(club.id)} />
       )}
-      {currentDiscovery?.loadMoreError && (
+      {showingClubs && clubDeck.error && <p className="dashboard-alert" role="alert">{clubDeck.error}</p>}
+      {showingClubs && clubDeck.matchedName && <p className="dashboard-success" role="status">Matched with {clubDeck.matchedName}. <Link to="/clubs">View matched clubs</Link></p>}
+      {!showingClubs && candidate && (
+        <DiscoveryActions busy={decisionSaving} countLabel={`${currentDiscovery?.data?.total ?? 0} people to explore`}
+          acceptLabel="Accept profile" skipLabel="Decline profile"
+          onAccept={() => void handleDecision('connect')} onSkip={() => void handleDecision('skip')} />
+      )}
+      {!showingClubs && currentDiscovery?.loadMoreError && (
         <div className="dashboard-alert" role="alert">
           <p>{currentDiscovery.loadMoreError}</p>
           <button

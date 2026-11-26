@@ -2,12 +2,13 @@ async function searchProvider(
   path: string,
   query: string,
   fallbackError: string,
+  generalOnly = false,
 ) {
   let response: Response;
 
   try {
     response = await fetch(
-      `${path}?q=${encodeURIComponent(query.trim())}`,
+      `${path}?q=${encodeURIComponent(query.trim())}${generalOnly ? '&scope=general' : ''}`,
     );
   } catch {
     throw new Error(
@@ -48,11 +49,12 @@ export const searchMovies = (query: string) =>
     'Movie search is temporarily unavailable.',
   );
 
-export const searchInterests = (query: string) =>
+export const searchInterests = (query: string, generalOnly = false) =>
   searchProvider(
     '/api/interests/search',
     query,
     'Interest search is temporarily unavailable.',
+    generalOnly,
   );
 
 export const searchBooks = (query: string) =>
@@ -69,9 +71,9 @@ export const searchMusic = (query: string) =>
     'Music search is temporarily unavailable.',
   );
 
-export const searchLocalBooks = (query: string) =>
+export const searchLocalMedia = (category: 'books' | 'movies' | 'music', query: string) =>
   searchProvider(
-    '/api/books/local-search',
+    `/api/${category}/local-search`,
     query,
-    'Unable to search saved books right now.',
+    'Unable to search the saved catalog right now.',
   );

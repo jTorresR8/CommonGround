@@ -7,6 +7,8 @@ import Register from './pages/Register';
 import MemberDashboard from './pages/MemberDashboard';
 import AdminDashboard from './pages/AdminDashboard';
 import Onboarding from './pages/Onboarding';
+import Clubs from './pages/Clubs';
+import ClubBoard from './pages/ClubBoard';
 import { getCurrentUser, logout, type User } from './api/authService';
 import './App.css';
 
@@ -138,10 +140,16 @@ function App() {
                 Dashboard
               </NavLink>
               {user.role === 'member' && (
-                <NavLink to="/profile">
-                  <span aria-hidden="true">○</span>
-                  My profiles
-                </NavLink>
+                <>
+                  <NavLink to="/profile">
+                    <span aria-hidden="true">○</span>
+                    My profiles
+                  </NavLink>
+                  <NavLink to="/clubs">
+                    <span aria-hidden="true">◇</span>
+                    Clubs
+                  </NavLink>
+                </>
               )}
             </>
           ) : (
@@ -249,6 +257,18 @@ function App() {
               element={user?.role === 'member'
                 ? <MemberDashboard key={user.id} user={user} />
                 : <Navigate to={user ? '/admin' : '/login'} replace />}
+            />
+            <Route
+              path="/clubs"
+              element={user?.role === 'member'
+                ? <Clubs key={user.id} />
+                : <Navigate to={user ? dashboardPath : '/login'} replace />}
+            />
+            <Route
+              path="/clubs/:clubId"
+              element={user?.role === 'member'
+                ? <ClubBoard key={user.id} />
+                : <Navigate to={user ? dashboardPath : '/login'} replace />}
             />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
