@@ -26,7 +26,7 @@ export default function Onboarding() {
   const [step, setStep] = useState(1);
   const [displayName, setDisplayName] = useState('');
   const [gender, setGender] = useState<Gender | ''>('');
-  const [age, setAge] = useState('');
+  const [birthDate, setBirthDate] = useState('');
   const [mode, setMode] = useState<ProfileMode | ''>('');
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
@@ -41,7 +41,7 @@ export default function Onboarding() {
 
         setDisplayName(details.displayName ?? '');
         setGender(details.gender ?? '');
-        setAge(details.age ? String(details.age) : '');
+        setBirthDate(details.birthDate ?? '');
 
         const existingProfile = profiles[0];
         if (!existingProfile) return;
@@ -77,10 +77,8 @@ export default function Onboarding() {
   async function handleDetails(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving) return;
-
-    const numericAge = Number(age);
-    if (!displayName.trim() || !gender || !/^\d+$/.test(age) || numericAge < 13 || numericAge > 120) {
-      setError('Enter your name, gender, and an age between 13 and 120.');
+    if (!displayName.trim() || !gender || !birthDate) {
+      setError('Enter your name, gender, and birth date.');
       return;
     }
 
@@ -90,7 +88,7 @@ export default function Onboarding() {
       await saveAccountDetails({
         displayName: displayName.trim(),
         gender,
-        age: numericAge,
+        birthDate,
       });
       setStep(2);
     } catch (saveError) {
@@ -169,8 +167,14 @@ export default function Onboarding() {
               <option value="woman">Woman</option>
               <option value="other">Other</option>
             </select>
-            <label htmlFor="onboarding-age">Age</label>
-            <input id="onboarding-age" type="number" min="13" max="120" value={age} onChange={(event) => setAge(event.target.value)} required />
+            <label htmlFor="onboarding-birth-date">Birth date</label>
+            <input
+              id="onboarding-birth-date"
+              type="date"
+              value={birthDate}
+              onChange={(event) => setBirthDate(event.target.value)}
+              required
+            />
             <button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Continue'}</button>
           </form>
         )}

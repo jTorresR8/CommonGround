@@ -1,6 +1,9 @@
-require('dotenv').config();
+require('dotenv').config({
+  path: require('node:path').join(__dirname, '.env'),
+});
 const express = require('express');
 const cors = require('cors');
+const path = require('node:path');
 const mysql = require('mysql2/promise');
 const movieRoutes = require('./routes/movies');
 const bookRoutes = require('./routes/books');
@@ -15,6 +18,7 @@ const { Server } = require('socket.io');
 const createAdminRoutes = require('./routes/admin');
 const createProfilePhotoRoutes = require('./routes/profile-photos');
 const createPhotoRoutes = require('./routes/photos');
+const createClubRoutes = require('./routes/clubs');
 
 const corsOptions = {
   origin: (origin, callback) => {
@@ -78,11 +82,28 @@ async function startServer() {
   app.use('/api/admin', createAdminRoutes(pool));
   // Authentication and protected profile routes will go here.
 
+  app.use('/api/club-media', createProfilePhotoRoutes(pool, 'club'));
+  app.use('/api/clubs', createClubRoutes(pool));
   app.use('/api/profiles', createProfileRoutes(pool));
   app.use('/api/profiles', createProfilePhotoRoutes(pool));
   app.use('/api/photos', createPhotoRoutes(pool));
   app.use('/api/matches', createMessageRoutes(pool));
-  
+
+  if (process.env.NODE_ENV === 'production') {
+    const clientDirectory = path.join(__dirname, '..', 'client', 'dist');
+
+    // Keep unknown API requests from returning the website's HTML.
+    app.use('/api', (req, res) => {
+      res.status(404).json({ error: 'API endpoint not found.' });
+    });
+
+    app.use(express.static(clientDirectory));
+
+    app.get('/{*path}', (req, res) => {
+      res.sendFile(path.join(clientDirectory, 'index.html'));
+    });
+  }
+
   const httpServer = createServer(app);
 
   const io = new Server(httpServer, {
@@ -92,7 +113,8 @@ async function startServer() {
       const origin = req.headers.origin;
 
       if (!origin) {
-        callback(null, false);
+        const requestUrl = new URL(req.url, 'http://localhost');
+        callback(null, requestUrl.searchParams.get('transport') === 'polling');
         return;
       }
 

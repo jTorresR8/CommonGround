@@ -83,6 +83,15 @@ export default function ProfileShowcase({
 }: ProfileShowcaseProps) {
   const [interests, setInterests] = useState<SavedInterest[]>([]);
   const [photos, setPhotos] = useState<ProfilePhoto[]>([]);
+  const [selectedPhotoId, setSelectedPhotoId] = useState<ProfilePhoto['id'] | null>(null);
+  const photoIndex = Math.max(0, photos.findIndex(photo => photo.id === selectedPhotoId));
+  const currentPhoto = photos[photoIndex];
+
+  function stepPhoto(direction: number) {
+    const nextIndex = (photoIndex + direction + photos.length) % photos.length;
+    setSelectedPhotoId(photos[nextIndex].id);
+  }
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -134,10 +143,10 @@ export default function ProfileShowcase({
       aria-label={`${displayName}'s ${MODE_LABELS[mode]} profile preview`}
     >
       <div className="profile-showcase-hero">
-        {photos[0] ? (
+        {currentPhoto ? (
           <ProfilePhotoImage
-            src={photos[0].url}
-            alt={`${displayName}'s profile`}
+            src={currentPhoto.url}
+            alt={`${displayName}'s profile photo ${photoIndex + 1}`}
             className="profile-showcase-photo"
           />
         ) : (
@@ -145,12 +154,19 @@ export default function ProfileShowcase({
             <span className="user-placeholder-icon" aria-hidden="true" />
             {!compact && onAddPhoto && (
               <button type="button" className="profile-showcase-add-photo" onClick={onAddPhoto}>
-                Add photo
+                + Add photo
               </button>
             )}
           </div>
         )}
         <div className="profile-showcase-gradient" />
+        {!compact && photos.length > 1 && (
+          <div className="profile-photo-navigation" role="group" aria-label="Profile photos">
+            <button type="button" aria-label="Previous photo" onClick={() => stepPhoto(-1)}>‹</button>
+            <span aria-live="polite" aria-atomic="true">{photoIndex + 1} of {photos.length}</span>
+            <button type="button" aria-label="Next photo" onClick={() => stepPhoto(1)}>›</button>
+          </div>
+        )}
         <div className="profile-showcase-heading">
           {!photoEditing && (
             <div className="profile-showcase-type">
@@ -174,6 +190,11 @@ export default function ProfileShowcase({
               {age && <span>{age}</span>}
               {phoneNumber && <span>{phoneNumber}</span>}
               {email && <span>{email}</span>}
+              {photos.length > 0 && onAddPhoto && (
+                <button type="button" onClick={onAddPhoto}>
+                  {photos.length < 9 ? '+ Add photo' : 'Manage photos'} ({photos.length}/9)
+                </button>
+              )}
               {onEditDetails && (
                 <button type="button" onClick={onEditDetails}>
                   Edit details

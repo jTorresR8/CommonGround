@@ -1,4 +1,7 @@
 const express = require('express');
+const {
+  rememberBookMetadata,
+} = require('../services/book-search-metadata');
 
 const router = express.Router();
 let nextRequestAt = 0;
@@ -96,6 +99,8 @@ router.get('/search', async (req, res) => {
           : null,
       }];
     });
+
+    rememberBookMetadata(results);
 
     return res.json({ results });
   } catch (error) {

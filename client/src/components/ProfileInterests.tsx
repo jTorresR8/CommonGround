@@ -1,15 +1,20 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   getProfiles,
   getProfileInterests,
   addProfileInterest,
   type UserProfile,
+  addProfileArtist,
   addProfileMovie,
   addProfileBook,
   removeProfileInterest,
+  getProfileCourses,
+  type SavedCourse,
+  addProfileCourse,
+  removeProfileCourse,
 } from '../api/profileService';
-import {searchCourses, searchMovies, searchInterests, searchBooks, searchMusic,} from '../api/searchService';
+import {searchCourses, searchMovies, searchInterests, searchBooks, searchLocalMedia, searchMusic,} from '../api/searchService';
 import SearchBar from './SearchBar';
 import ResultCard from './ResultCard';
 
@@ -44,12 +49,22 @@ export default function ProfileInterests({
   const [error, setError] = useState('');
   const [searchType, setSearchType] = useState('interests');
   const [savedSelections, setSavedSelections] = useState<SearchResult[]>([]);
+  const [savedCourses, setSavedCourses] = useState<SavedCourse[]>([]);
   const [profiles, setProfiles] = useState<UserProfile[]>([]);
   const [profileId, setProfileId] = useState('');
   const [profilesLoading, setProfilesLoading] = useState(true);
   const [interestsLoading, setInterestsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [profileError, setProfileError] = useState('');
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [hasSearched, setHasSearched] = useState(false);
+  const searchVersion = useRef(0);
+
+  const activeProfile = profiles.find(
+    (profile) => profile.id === (selectedProfileId ?? profileId),
+  );
+  const generalOnly = activeProfile?.mode === 'organizations';
+  const isStudyBuddy = activeProfile?.mode === 'study_buddy';
 
   useEffect(() => {
     let cancelled = false;
@@ -79,8 +94,15 @@ export default function ProfileInterests({
     let cancelled = false;
     async function loadInterests() {
       try {
-        const interests = await getProfileInterests(activeProfileId);
-        if (!cancelled) setSavedSelections(interests);
+        const [interests, courses] = await Promise.all([
+          getProfileInterests(activeProfileId),
+          getProfileCourses(activeProfileId),
+        ]);
+
+        if (!cancelled) {
+          setSavedSelections(interests);
+          setSavedCourses(courses);
+        }
       } catch (error) {
         if (!cancelled) setProfileError(
           error instanceof Error ? error.message : 'Unable to load saved interests.',
@@ -93,20 +115,74 @@ export default function ProfileInterests({
     return () => { cancelled = true; };
   }, [profileId, selectedProfileId]);
 
-
+  useEffect(() => {
+    return () => {
+      searchVersion.current += 1;
+    };
+  }, []);
   const handleSearch = async (query: string) => {
+    const version = ++searchVersion.current;
+    setSearchLoading(true);
+    setHasSearched(true);
+    setError('');
+    setResults([]);
+
     try {
-      setError('');
+      if (searchType === 'books' || searchType === 'movies' || searchType === 'music') {
+        const provider = { books: searchBooks, movies: searchMovies, music: searchMusic }[searchType];
+        const externalRequest = provider(query).then(
+          (data) => ({ ok: true as const, data }),
+          (error: unknown) => ({ ok: false as const, error }),
+        );
+        let localResults: SearchResult[] = [];
+        let localFailed = false;
+        try {
+          const local = await searchLocalMedia(searchType, query);
+          localResults = local.results;
+        } catch { localFailed = true; }
+        if (version !== searchVersion.current) return;
+        setResults(localResults);
+
+        const external = await externalRequest;
+        if (version !== searchVersion.current) return;
+        if (!external.ok) {
+          const reason = external.error instanceof Error
+            ? external.error.message : 'The external catalog is unavailable.';
+          setError(localResults.length
+            ? `Saved results are shown. Couldn’t load additional results: ${reason}`
+            : localFailed ? 'Unable to load saved or additional results. Please try again.' : reason);
+          return;
+        }
+        const combined = new Map<string, SearchResult>();
+        for (const item of localResults) {
+          if (item.externalId) combined.set(item.externalId, item);
+        }
+        const externalResults: SearchResult[] = external.data.results;
+        for (const item of externalResults) {
+          if (!item.externalId) continue;
+          const existing = combined.get(item.externalId);
+          combined.set(item.externalId, {
+            ...existing, ...item,
+            id: existing?.id ?? item.id,
+            authors: item.authors?.length ? item.authors : existing?.authors,
+            firstPublishYear: item.firstPublishYear ?? existing?.firstPublishYear,
+            imageUrl: existing?.imageUrl ?? item.imageUrl,
+          });
+        }
+        setResults([...combined.values()]);
+        if (localFailed) setError('Saved catalog search is unavailable. Showing external results.');
+        return;
+      }
       let data;
       if (searchType === 'courses') data = await searchCourses(query);
-      else if (searchType === 'movies') data = await searchMovies(query);
-      else if (searchType === 'books') data = await searchBooks(query);
-      else if (searchType === 'music') data = await searchMusic(query);
-      else data = await searchInterests(query);
-      setResults(data.results || []);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to fetch results');
-      setResults([]);
+      else data = await searchInterests(query, generalOnly);
+      if (version !== searchVersion.current) return;
+      setResults(data.results);
+    } catch (error) {
+      if (version !== searchVersion.current) return;
+      setError(error instanceof Error ? error.message : 'Unable to search. Please try again.');
+    } finally {
+      if (version === searchVersion.current) setSearchLoading(false);
     }
   };
 
@@ -117,14 +193,47 @@ export default function ProfileInterests({
       setProfileError('Create and select a profile first.');
       return;
     }
+
+    if (item.courseCode && item.id) {
+      if (!isStudyBuddy) {
+        setProfileError('Courses are only available for Study Buddy profiles.');
+        return;
+      }
+
+      if (savedCourses.some((course) => course.id === item.id)) return;
+
+      setProfileError('');
+      setIsSaving(true);
+
+      try {
+        const course = await addProfileCourse(activeProfileId, item.id);
+
+        setSavedCourses((current) =>
+          current.some((saved) => saved.id === course.id)
+            ? current
+            : [...current, course],
+        );
+
+        onInterestsChanged?.();
+      } catch (error) {
+        setProfileError(
+          error instanceof Error ? error.message : 'Unable to save course.',
+        );
+      } finally {
+        setIsSaving(false);
+      }
+
+      return;
+    }
     // Course and external provider IDs are not local interest IDs.
+    const isArtist = item.source === 'musicbrainz' && !!item.externalId;
     const isMovie = item.source === 'tmdb' && !!item.externalId;
     const isBook = item.source === 'openlibrary' && !!item.externalId;
     const isLocalInterest =
       !!item.id && !!item.kind && !item.source && !item.courseCode;
 
-    if (!isMovie && !isBook && !isLocalInterest) {
-      setProfileError('Saving music and courses is coming next.');
+    if (!isArtist && !isMovie && !isBook && !isLocalInterest) {
+      setProfileError('Choose a valid search result.');
       return;
     }
 
@@ -137,7 +246,11 @@ export default function ProfileInterests({
     setProfileError('');
     setIsSaving(true);
     try {
-      const interest = isMovie
+      const interest = item.id && (isArtist || isMovie || isBook)
+        ? await addProfileInterest(activeProfileId, item.id)
+        : isArtist
+        ? await addProfileArtist(activeProfileId, item.externalId!)
+        : isMovie
         ? await addProfileMovie(activeProfileId, item.externalId!)
         : isBook
           ? await addProfileBook(activeProfileId, item.externalId!)
@@ -149,6 +262,30 @@ export default function ProfileInterests({
       onInterestsChanged?.();
     } catch (error) {
       setProfileError(error instanceof Error ? error.message : 'Unable to save interest.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleRemoveCourse = async (courseId: string) => {
+    const activeProfileId = selectedProfileId ?? profileId;
+    if (!activeProfileId || isSaving || interestsLoading) return;
+
+    setProfileError('');
+    setIsSaving(true);
+
+    try {
+      await removeProfileCourse(activeProfileId, courseId);
+
+      setSavedCourses((current) =>
+        current.filter((course) => course.id !== courseId),
+      );
+
+      onInterestsChanged?.();
+    } catch (error) {
+      setProfileError(
+        error instanceof Error ? error.message : 'Unable to remove course.',
+      );
     } finally {
       setIsSaving(false);
     }
@@ -203,7 +340,14 @@ export default function ProfileInterests({
                   value={profileId}
                   disabled={isSaving}
                   onChange={(event) => {
+                    searchVersion.current += 1;
+                    setSearchType('interests');
+                    setResults([]);
+                    setError('');
+                    setSearchLoading(false);
+                    setHasSearched(false);
                     setSavedSelections([]);
+                    setSavedCourses([]);
                     setProfileError('');
                     setInterestsLoading(true);
                     setProfileId(event.target.value);
@@ -223,22 +367,75 @@ export default function ProfileInterests({
         {interestsLoading && <p role="status">Loading saved interests…</p>}
         {isSaving && <p role="status">Saving interest…</p>}
 
+        {isStudyBuddy && savedCourses.length > 0 && (
+          <section aria-label="Saved courses">
+            <h3>Your courses</h3>
+            <div className="profile-saved-interest-list">
+              {savedCourses.map((course) => (
+                <span className="profile-saved-interest" key={course.id}>
+                  {course.courseCode} — {course.title}
+
+                  <button
+                    type="button"
+                    aria-label={`Remove ${course.courseCode}`}
+                    disabled={isSaving || interestsLoading}
+                    onClick={() => void handleRemoveCourse(course.id)}
+                    className="profile-saved-interest-remove"
+                  >
+                    <span aria-hidden="true">×</span>
+                  </button>
+                </span>
+              ))}
+            </div>
+          </section>
+        )}
+
 
         <div className="profile-interest-type">
           <select
             value={searchType}
-            onChange={(e) => { setSearchType(e.target.value); setResults([]); setError(''); }}
+            onChange={(event) => {
+              searchVersion.current += 1;
+              setSearchType(event.target.value);
+              setResults([]);
+              setError('');
+              setSearchLoading(false);
+              setHasSearched(false);
+            }}
           >
-            <option value="movies">Movies</option>
-            <option value="courses">Courses</option>
-            <option value="books">Books</option>
-            <option value="music">Music Artists</option>
+            {!generalOnly && <option value="movies">Movies</option>}
+            {isStudyBuddy && <option value="courses">Courses</option>}
+            {!generalOnly && <option value="books">Books</option>}
+            {!generalOnly && <option value="music">Music Artists</option>}
             <option value="interests">General Interests</option>
           </select>
         </div>
 
-        <SearchBar onSearch={handleSearch} placeholder={`Search for ${searchType}...`} />
-        {error && <p style={{ color: 'red' }}>{error}</p>}
+        <SearchBar
+          onSearch={handleSearch}
+          placeholder={`Search for ${searchType}...`}
+          loading={searchLoading}
+        />
+
+        {searchLoading && (
+          <p role="status">
+            {searchType === 'books'
+              ? 'Searching for more books…'
+              : 'Searching… This may take a few seconds.'}
+          </p>
+        )}
+
+        {error && (
+          <p className="dashboard-alert" role="alert">
+            {error}
+          </p>
+        )}
+
+        {hasSearched && !searchLoading && !error && results.length === 0 && (
+          <p role="status">
+            No results found. Try another title, name, or keyword.
+          </p>
+        )}
 
         <div className="profile-interest-results">
           {results.map((item, index) => {

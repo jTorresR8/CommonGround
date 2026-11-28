@@ -106,7 +106,7 @@ async function main() {
         preserved++;
       } else {
         const hash = await hashPassword(PASSWORD);
-        await db.execute('INSERT INTO users (email, password_hash) VALUES (?, ?)', [demo.email, hash]);
+        await db.execute('INSERT INTO users (email, password_hash, is_demo) VALUES (?, ?, TRUE)', [demo.email, hash]);
         const [users] = await db.execute('SELECT CAST(id AS CHAR) AS id FROM users WHERE email = ?', [demo.email]);
         userId = users[0].id;
         await db.execute(

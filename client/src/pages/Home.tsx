@@ -1,14 +1,17 @@
-import { useEffect, useState } from 'react';
+import useClubDiscovery from '../components/useClubDiscovery';
+import { DiscoveryCard, DiscoveryActions } from '../components/DiscoveryCard';
+import OrganizationProfileDialog from '../components/OrganizationProfileDialog';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   getDiscovery,
   getProfiles,
-  reportProfile,
   saveProfileDecision,
   type DiscoveryResponse,
   type UserProfile,
 } from '../api/profileService';
 import type { User } from '../App';
+import PersonProfileDialog from '../components/PersonProfileDialog';
 
 interface HomeProps {
   user: User | null;
@@ -19,199 +22,49 @@ interface DiscoveryState {
   minimum: number;
   data?: DiscoveryResponse;
   error?: string;
+  loadMoreError?: string;
 }
 
 type SwipeDirection = 'left' | 'right' | null;
-interface MockCandidate {
-  profileId: string;
-  displayName: string;
-  bio: string;
-  score: number;
-  sharedInterests: string[];
-  isMock: true;
+
+function savedMinimum(profileId: string) {
+  try {
+    const value = localStorage.getItem(`discovery.minimumScore.${profileId}`);
+    if (value !== null && /^(100|[1-9]?[0-9])$/.test(value)) return Number(value);
+  } catch {
+    // Storage may be unavailable in private browsing.
+  }
+  return 50;
 }
 
-type MatchCandidate = DiscoveryResponse['results'][number] | MockCandidate;
-
-const MOCK_PROFILES: Record<UserProfile['mode'], MockCandidate[]> = {
-  dating: [
-    {
-      profileId: 'mock-dating-1',
-      displayName: 'Maya',
-      bio: 'Coffee walks, live music, and finding the best hidden food spots.',
-      score: 55,
-      sharedInterests: ['Live music', 'Coffee', 'Travel'],
-      isMock: true,
-    },
-    {
-      profileId: 'mock-dating-2',
-      displayName: 'Jordan',
-      bio: 'Looking for someone who is curious, kind, and always up for an adventure.',
-      score: 90,
-      sharedInterests: ['Rock climbing', 'Movies', 'Cooking'],
-      isMock: true,
-    },
-    {
-      profileId: 'mock-dating-3',
-      displayName: 'Avery',
-      bio: 'Bookstores, weekend road trips, and trying every dessert on the menu.',
-      score: 20,
-      sharedInterests: ['Books', 'Road trips', 'Baking'],
-      isMock: true,
-    },
-  ],
-  friends: [
-    {
-      profileId: 'mock-friends-1',
-      displayName: 'Riley',
-      bio: 'Always looking for a new hiking trail or a new group to join.',
-      score: 55,
-      sharedInterests: ['Hiking', 'Photography', 'Music'],
-      isMock: true,
-    },
-    {
-      profileId: 'mock-friends-2',
-      displayName: 'Sam',
-      bio: 'Board game enthusiast, movie quote collector, and brunch explorer.',
-      score: 90,
-      sharedInterests: ['Board games', 'Movies', 'Brunch'],
-      isMock: true,
-    },
-    {
-      profileId: 'mock-friends-3',
-      displayName: 'Taylor',
-      bio: 'Making new connections through art, food, and spontaneous plans.',
-      score: 20,
-      sharedInterests: ['Painting', 'Food', 'Concerts'],
-      isMock: true,
-    },
-  ],
-  study_buddy: [
-    {
-      profileId: 'mock-study-1',
-      displayName: 'Nina',
-      bio: 'Focused study sessions with plenty of breaks for tea and good conversation.',
-      score: 55,
-      sharedInterests: ['Psychology', 'Tea', 'Flashcards'],
-      isMock: true,
-    },
-    {
-      profileId: 'mock-study-2',
-      displayName: 'Leo',
-      bio: 'Working through difficult subjects together and celebrating small wins.',
-      score: 90,
-      sharedInterests: ['Computer science', 'Coding', 'Podcasts'],
-      isMock: true,
-    },
-    {
-      profileId: 'mock-study-3',
-      displayName: 'Priya',
-      bio: 'Organized notes, shared accountability, and a quiet library corner.',
-      score: 20,
-      sharedInterests: ['Biology', 'Reading', 'Libraries'],
-      isMock: true,
-    },
-  ],
-  organizations: [
-    {
-      profileId: 'mock-org-1',
-      displayName: 'Green City Collective',
-      bio: 'A local group creating cleaner, greener neighborhoods together.',
-      score: 55,
-      sharedInterests: ['Volunteering', 'Sustainability', 'Community'],
-      isMock: true,
-    },
-    {
-      profileId: 'mock-org-2',
-      displayName: 'Creative Makers',
-      bio: 'Artists and builders sharing skills, resources, and project ideas.',
-      score: 90,
-      sharedInterests: ['Design', 'Workshops', 'Entrepreneurship'],
-      isMock: true,
-    },
-    {
-      profileId: 'mock-org-3',
-      displayName: 'Neighborhood Runners',
-      bio: 'An inclusive running community for every pace and experience level.',
-      score: 20,
-      sharedInterests: ['Running', 'Wellness', 'Local events'],
-      isMock: true,
-    },
-  ],
-};
-
-const MOCK_INTEREST_SECTIONS: Record<string, { label: string; items: string[] }[]> = {
-  'mock-dating-1': [
-    { label: 'Music', items: ['Live music'] },
-    { label: 'General Interests', items: ['Coffee', 'Travel'] },
-  ],
-  'mock-dating-2': [
-    { label: 'Movies', items: ['Movies'] },
-    { label: 'General Interests', items: ['Rock climbing', 'Cooking'] },
-  ],
-  'mock-dating-3': [
-    { label: 'Books', items: ['Books'] },
-    { label: 'General Interests', items: ['Road trips', 'Baking'] },
-  ],
-  'mock-friends-1': [
-    { label: 'Music', items: ['Music'] },
-    { label: 'General Interests', items: ['Hiking', 'Photography'] },
-  ],
-  'mock-friends-2': [
-    { label: 'Movies', items: ['Movies'] },
-    { label: 'General Interests', items: ['Board games', 'Brunch'] },
-  ],
-  'mock-friends-3': [
-    { label: 'General Interests', items: ['Painting', 'Food', 'Concerts'] },
-  ],
-  'mock-study-1': [
-    { label: 'General Interests', items: ['Psychology', 'Tea', 'Flashcards'] },
-  ],
-  'mock-study-2': [
-    { label: 'Music', items: ['Podcasts'] },
-    { label: 'General Interests', items: ['Computer science', 'Coding'] },
-  ],
-  'mock-study-3': [
-    { label: 'Books', items: ['Reading'] },
-    { label: 'General Interests', items: ['Biology', 'Libraries'] },
-  ],
-  'mock-org-1': [
-    { label: 'General Interests', items: ['Volunteering', 'Sustainability', 'Community'] },
-  ],
-  'mock-org-2': [
-    { label: 'General Interests', items: ['Design', 'Workshops', 'Entrepreneurship'] },
-  ],
-  'mock-org-3': [
-    { label: 'General Interests', items: ['Running', 'Wellness', 'Local events'] },
-  ],
-};
-
 export default function Home({ user }: HomeProps) {
+  const [openProfile, setOpenProfile] = useState<string | null>(null);
   const [profiles, setProfiles] = useState<UserProfile[]>([]);
   const [profileId, setProfileId] = useState('');
   const [profilesLoading, setProfilesLoading] = useState(Boolean(user));
   const [profileError, setProfileError] = useState('');
   const [discovery, setDiscovery] = useState<DiscoveryState | null>(null);
+  const [discoveryRefresh, setDiscoveryRefresh] = useState(0);
   const [minimumScore, setMinimumScore] = useState(50);
   const [swipeDirection, setSwipeDirection] = useState<SwipeDirection>(null);
   const [decisionMessage, setDecisionMessage] = useState('');
   const [decisionError, setDecisionError] = useState('');
   const [decisionSaving, setDecisionSaving] = useState(false);
-  const [mockIndex, setMockIndex] = useState(0);
+  const decidedProfiles = useRef(new Set<string>());
 
   useEffect(() => {
-    if (!user) {
-      setProfilesLoading(false);
-      return;
-    }
+    if (!user) return;
 
     let cancelled = false;
     async function loadProfiles() {
       try {
         const data = await getProfiles();
         if (!cancelled) {
-          setProfiles(data);
-          setProfileId(data[0]?.id ?? '');
+        const activeProfiles = data.filter((profile) => profile.isActive);
+
+        setProfiles(activeProfiles);
+        setProfileId(activeProfiles[0]?.id ?? '');
+        setMinimumScore(savedMinimum(activeProfiles[0]?.id ?? ''));
         }
       } catch (error) {
         if (!cancelled) {
@@ -230,8 +83,12 @@ export default function Home({ user }: HomeProps) {
     };
   }, [user]);
 
+  const [matchingOnly, setMatchingOnly] = useState(true);
+  const selectedProfile = profiles.find(profile => profile.id === profileId);
+  const showingClubs = selectedProfile?.mode === 'organizations';
+
   useEffect(() => {
-    if (!profileId) return;
+    if (!profileId || showingClubs) return;
 
     let cancelled = false;
     const timeout = window.setTimeout(async () => {
@@ -255,99 +112,185 @@ export default function Home({ user }: HomeProps) {
       cancelled = true;
       window.clearTimeout(timeout);
     };
-  }, [profileId, minimumScore]);
+  }, [profileId, minimumScore, discoveryRefresh, showingClubs]);
 
-  useEffect(() => {
-    setMockIndex(0);
-    setSwipeDirection(null);
-  }, [profileId, minimumScore]);
 
-  const selectedProfile = profiles.find((profile) => profile.id === profileId);
+  const clubDeck = useClubDiscovery(showingClubs ? profileId : undefined);
+  const eligibleClubs = matchingOnly ? clubDeck.clubs?.filter(item => Number(item.sharedCount) > 0) : clubDeck.clubs;
+  const club = eligibleClubs?.[0];
   const currentDiscovery =
     discovery?.profileId === profileId && discovery.minimum === minimumScore
       ? discovery
       : undefined;
-  const mockCandidates = selectedProfile && minimumScore > 0
-    ? MOCK_PROFILES[selectedProfile.mode].filter(
-      (mockProfile) => mockProfile.score >= minimumScore,
-    )
-    : [];
-  const mockCandidate = mockCandidates[mockIndex];
-  const candidate: MatchCandidate | undefined =
-    minimumScore > 0
-      ? mockCandidate ?? currentDiscovery?.data?.results[0]
-      : undefined;
-  const interestSections = candidate
-    ? candidate.profileId.startsWith('mock-')
-      ? MOCK_INTEREST_SECTIONS[candidate.profileId] ?? []
-      : [{ label: 'Shared Interests', items: candidate.sharedInterests }]
-    : [];
+  const candidate = currentDiscovery?.data?.results[0];
+  const remainingCards = currentDiscovery?.data?.results.length ?? 0;
+  const hasMoreCards = currentDiscovery?.data?.hasMore ?? false;
+  const loadMoreError = currentDiscovery?.loadMoreError;
+
+  useEffect(() => {
+    if (
+      !profileId ||
+      !hasMoreCards ||
+      remainingCards > 5 ||
+      decisionSaving ||
+      loadMoreError
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+
+    async function preloadProfiles() {
+      try {
+        const incoming = await getDiscovery(profileId, minimumScore);
+        if (cancelled) return;
+
+        // Read the ref outside the state updater.
+        const decided = new Set(decidedProfiles.current);
+
+        setDiscovery((current) => {
+          if (
+            current?.profileId !== profileId ||
+            current.minimum !== minimumScore ||
+            !current.data
+          ) {
+            return current;
+          }
+
+          const existingIds = new Set(
+            current.data.results.map((profile) => profile.profileId),
+          );
+
+          const additions = incoming.results.filter(
+            (profile) =>
+              !existingIds.has(profile.profileId) &&
+              !decided.has(`${profileId}:${profile.profileId}`),
+          );
+
+          const results = [
+            ...current.data.results,
+            ...additions,
+          ];
+
+          return {
+            ...current,
+            loadMoreError: undefined,
+            data: {
+              ...current.data,
+              results,
+              total: Math.max(
+                results.length,
+                Math.min(current.data.total, incoming.total),
+              ),
+              hasMore: incoming.hasMore,
+            },
+          };
+        });
+      } catch (error) {
+        if (cancelled) return;
+
+        setDiscovery((current) => {
+          if (
+            current?.profileId !== profileId ||
+            current.minimum !== minimumScore
+          ) {
+            return current;
+          }
+
+          return {
+            ...current,
+            loadMoreError: error instanceof Error
+              ? error.message
+              : 'Unable to load more profiles.',
+          };
+        });
+      }
+    }
+
+    void preloadProfiles();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    profileId,
+    minimumScore,
+    remainingCards,
+    hasMoreCards,
+    decisionSaving,
+    loadMoreError,
+  ]);
 
   async function handleDecision(decision: 'connect' | 'skip') {
-    if (!candidate || decisionSaving) return;
+    if (!candidate || !profileId || decisionSaving) return;
+
+    const sourceProfileId = profileId;
+    const targetProfileId = candidate.profileId;
+    const minimum = minimumScore;
 
     setDecisionSaving(true);
     setDecisionError('');
     setDecisionMessage('');
-    setSwipeDirection(decision === 'connect' ? 'right' : 'left');
 
     try {
-      const result = candidate.profileId.startsWith('mock-')
-        ? { matched: false }
-        : await saveProfileDecision(profileId, candidate.profileId, decision);
-      window.setTimeout(() => {
-        if (candidate.profileId.startsWith('mock-')) {
-          setMockIndex((current) => current + 1);
-        } else {
-          setDiscovery((current) => {
-            if (!current?.data) return current;
-            return {
-              ...current,
-              data: {
-                ...current.data,
-                results: current.data.results.filter(
-                  (match) => match.profileId !== candidate.profileId,
-                ),
-                total: Math.max(0, current.data.total - 1),
-              },
-            };
-          });
+      const result = await saveProfileDecision(
+        sourceProfileId,
+        targetProfileId,
+        decision,
+      );
+
+      decidedProfiles.current.add(
+        `${sourceProfileId}:${targetProfileId}`,
+      );
+
+      setSwipeDirection(decision === 'connect' ? 'right' : 'left');
+
+      await new Promise<void>((resolve) => {
+        window.setTimeout(resolve, 280);
+      });
+
+      setDiscovery((current) => {
+
+        if (
+          current?.profileId !== sourceProfileId ||
+          current.minimum !== minimum ||
+          !current.data
+        ) {
+          return current;
         }
 
-        setSwipeDirection(null);
-      }, 280);
+        const results = current.data.results.filter(
+          (profile) => profile.profileId !== targetProfileId,
+        );
+
+        const removed = current.data.results.length - results.length;
+
+        return {
+          ...current,
+          data: {
+            ...current.data,
+            results,
+            total: Math.max(0, current.data.total - removed),
+          },
+        };
+      });
+
       setDecisionMessage(
         result.matched
           ? "It's a match! You both chose Connect."
-          :           decision === 'connect'
+          : decision === 'connect'
             ? 'Connection saved.'
             : 'Profile skipped.',
       );
     } catch (error) {
-      setSwipeDirection(null);
       setDecisionError(
-        error instanceof Error ? error.message : 'Unable to save your choice.',
+        error instanceof Error
+          ? error.message
+          : 'Unable to save your choice.',
       );
     } finally {
+      setSwipeDirection(null);
       setDecisionSaving(false);
-    }
-  }
-
-  async function handleReport() {
-    if (!candidate || candidate.profileId.startsWith('mock-')) return;
-    const comment = window.prompt('Add an optional comment for the administrator:');
-    if (comment === null) return;
-    try {
-      await reportProfile(
-        candidate.profileId,
-        'Inappropriate or suspicious profile',
-        comment,
-      );
-      setDecisionMessage('Profile reported for administrator review.');
-    } catch (reportError) {
-      setDecisionError(
-        reportError instanceof Error ? reportError.message : 'Unable to report profile.',
-      );
     }
   }
 
@@ -369,15 +312,78 @@ export default function Home({ user }: HomeProps) {
     <section className="matching-page">
       <header className="matching-hero">
         <div>
-          <p className="profile-eyebrow">Discover your people</p>
+          <p className="profile-eyebrow">{showingClubs ? 'Discover organizations' : 'Discover your people'}</p>
           <h2>Find your match</h2>
-          <p>Choose a profile mode and explore people with shared interests.</p>
+          {!showingClubs && <p>Choose a profile mode and explore people with shared interests.</p>}
         </div>
       </header>
 
       <div className="matching-workspace">
+        <aside className="matching-compatibility" aria-label="Matching controls">
+          <div className="matching-profile-control">
+            <label htmlFor="matching-profile">Match as</label>
+            <select
+              id="matching-profile"
+              value={profileId}
+              onChange={(event) => {
+                setDiscovery(null);
+                setSwipeDirection(null);
+                setProfileId(event.target.value);
+                setMinimumScore(savedMinimum(event.target.value));
+              }}
+              disabled={profilesLoading || profiles.length === 0 || decisionSaving}
+            >
+              {profiles.map((profile) => (
+                <option key={profile.id} value={profile.id}>
+                  {profile.displayName} — {profile.mode.replaceAll('_', ' ')}
+                </option>
+              ))}
+            </select>
+          </div>
+          {selectedProfile?.mode === 'organizations' && (
+            <div className="matching-profile-control">
+              <div role="group" aria-label="Filter organizations" className="organization-filters">
+                <button type="button" className={`theme-button${matchingOnly ? ' active' : ''}`}
+                  aria-pressed={matchingOnly} onClick={() => setMatchingOnly(true)}>Matching interest organizations</button>
+                <button type="button" className={`theme-button${matchingOnly ? '' : ' active'}`}
+                  aria-pressed={!matchingOnly} onClick={() => setMatchingOnly(false)}>All organizations</button>
+              </div>
+            </div>
+          )}
+          {!showingClubs && <div className="matching-score-control">
+            <p className="profile-eyebrow">Compatibility</p>
+            <label htmlFor="matching-score">Minimum score</label>
+            <strong>{minimumScore}%</strong>
+            <input
+              id="matching-score"
+              type="range"
+              min="0"
+              max="100"
+              value={minimumScore}
+              onChange={(event) => {
+                setSwipeDirection(null);
+                setMinimumScore(Number(event.target.value));
+                try {
+                  localStorage.setItem(`discovery.minimumScore.${profileId}`, event.target.value);
+                } catch {
+                  // The current session can still use the selected score.
+                }
+              }}
+            />
+            <p>Show profiles that meet or exceed this score.</p>
+          </div>}
+        </aside>
         <main className="matching-stage" aria-live="polite">
-          {profilesLoading ? (
+          {showingClubs ? (
+            club ? <><DiscoveryCard key={club.id} name={club.name} mode="Organization"
+              photoUrl={club.coverId ? `/api/clubs/images/${club.coverId}` : null}
+              summary={`${club.sharedCount} shared ${Number(club.sharedCount) === 1 ? 'interest' : 'interests'}`}
+              busy={clubDeck.busy} onOpen={() => setOpenProfile(`club-${club.id}`)} />
+              {openProfile === `club-${club.id}` && <OrganizationProfileDialog club={club} onClose={() => setOpenProfile(null)} />}
+            </>
+            : clubDeck.clubs ? <div className="matching-empty"><h3>{matchingOnly ? 'No new organizations share your interests.' : 'No new organizations to discover.'}</h3></div>
+            : !clubDeck.error && <p role="status">Finding clubs…</p>
+          ) : profilesLoading ? (
             <p role="status">Loading your profiles…</p>
           ) : profileError ? (
             <p className="dashboard-alert" role="alert">{profileError}</p>
@@ -388,38 +394,36 @@ export default function Home({ user }: HomeProps) {
           ) : !currentDiscovery ? (
             <p role="status">Finding people for your {selectedProfile.mode.replaceAll('_', ' ')} profile…</p>
           ) : currentDiscovery.error ? (
-            <p className="dashboard-alert" role="alert">{currentDiscovery.error}</p>
+            <div className="dashboard-alert" role="alert">
+              <p>{currentDiscovery.error}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setDiscovery(null);
+                  setDiscoveryRefresh((current) => current + 1);
+                }}
+              >
+                Try again
+              </button>
+            </div>
           ) : candidate ? (
-            <article className={`swipe-card${swipeDirection ? ` swipe-${swipeDirection}` : ''}`}>
-              <div className="swipe-card-placeholder" aria-hidden="true">
-                <span className="user-placeholder-icon" />
-              </div>
-              <div className="swipe-card-content">
-                <span>{selectedProfile.mode.replaceAll('_', ' ')}</span>
-                <h3>{candidate.displayName}</h3>
-                <strong>{candidate.score}% compatible</strong>
-                {candidate.bio && <p>{candidate.bio}</p>}
-                {interestSections.length > 0 && (
-                  <div className="swipe-card-interest-sections">
-                    {interestSections.map((section) => (
-                      <section key={section.label}>
-                        <h4>{section.label}</h4>
-                        <div className="swipe-card-interests">
-                          {section.items.map((interest) => (
-                            <span key={interest}>{interest}</span>
-                          ))}
-                        </div>
-                      </section>
-                    ))}
-                  </div>
-                )}
-              </div>
-              {!candidate.profileId.startsWith('mock-') && (
-                <button type="button" className="matching-report-button" onClick={() => void handleReport()}>
-                  Report profile
-                </button>
+            <>
+              <DiscoveryCard key={candidate.profileId} name={candidate.displayName} age={candidate.age} isDemo={candidate.isDemo} mode={selectedProfile.mode.replaceAll('_', ' ')}
+                photoUrl={candidate.photoUrl} summary={`${candidate.score}% compatible`}
+                interests={candidate.interests.filter(interest => interest.isShared)}
+                swipeDirection={swipeDirection} busy={decisionSaving}
+                onOpen={() => setOpenProfile(`person-${candidate.profileId}`)} />
+              {openProfile === `person-${candidate.profileId}` && (
+                <PersonProfileDialog candidate={candidate} mode={selectedProfile.mode} busy={decisionSaving}
+                  onClose={() => setOpenProfile(null)} onMessage={setDecisionMessage} onError={setDecisionError} />
               )}
-            </article>
+            </>
+          ) : currentDiscovery.data?.hasMore ? (
+            <p role="status">
+              {currentDiscovery.loadMoreError
+                ? 'More profiles are available. Please retry loading them below.'
+                : 'Loading more profiles…'}
+            </p>
           ) : (
             <div className="matching-empty">
               <span aria-hidden="true">✦</span>
@@ -429,68 +433,39 @@ export default function Home({ user }: HomeProps) {
           )}
         </main>
 
-        <aside className="matching-compatibility" aria-label="Matching controls">
-          <div className="matching-profile-control">
-            <label htmlFor="matching-profile">Match as</label>
-            <select
-              id="matching-profile"
-              value={profileId}
-              onChange={(event) => {
-                setDiscovery(null);
-                setProfileId(event.target.value);
-              }}
-              disabled={profilesLoading || profiles.length === 0}
-            >
-              {profiles.map((profile) => (
-                <option key={profile.id} value={profile.id}>
-                  {profile.displayName} — {profile.mode.replaceAll('_', ' ')}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="matching-score-control">
-            <p className="profile-eyebrow">Compatibility</p>
-            <label htmlFor="matching-score">Minimum score</label>
-            <strong>{minimumScore}%</strong>
-            <input
-              id="matching-score"
-              type="range"
-              min="0"
-              max="100"
-              value={minimumScore}
-              onChange={(event) => setMinimumScore(Number(event.target.value))}
-            />
-            <p>Show profiles that meet or exceed this score.</p>
-          </div>
-        </aside>
       </div>
 
-      {candidate && (
-        <div className="swipe-actions" aria-label="Match decision">
+      {showingClubs && club && eligibleClubs && (
+        <DiscoveryActions busy={clubDeck.busy} countLabel={`${eligibleClubs.length} ${eligibleClubs.length === 1 ? 'club' : 'clubs'} to explore`}
+          acceptLabel={`Match with ${club.name}`} skipLabel={`Skip ${club.name}`}
+          onAccept={() => void clubDeck.matchClub(club)} onSkip={() => clubDeck.skip(club.id)} />
+      )}
+      {showingClubs && clubDeck.error && <p className="dashboard-alert" role="alert">{clubDeck.error}</p>}
+      {showingClubs && clubDeck.matchedName && <p className="dashboard-success" role="status">Matched with {clubDeck.matchedName}. <Link to="/clubs">View matched clubs</Link></p>}
+      {!showingClubs && candidate && (
+        <DiscoveryActions busy={decisionSaving} countLabel={`${currentDiscovery?.data?.total ?? 0} people to explore`}
+          acceptLabel="Accept profile" skipLabel="Decline profile"
+          onAccept={() => void handleDecision('connect')} onSkip={() => void handleDecision('skip')} />
+      )}
+      {!showingClubs && currentDiscovery?.loadMoreError && (
+        <div className="dashboard-alert" role="alert">
+          <p>{currentDiscovery.loadMoreError}</p>
           <button
             type="button"
-            className="swipe-decline"
-            aria-label="Decline profile"
-            disabled={decisionSaving}
-            onClick={() => void handleDecision('skip')}
+            onClick={() => {
+              setDiscovery((current) =>
+                current
+                  ? { ...current, loadMoreError: undefined }
+                  : current,
+              );
+            }}
           >
-            ×
-          </button>
-          <span>
-            {mockCandidates.length - mockIndex + (currentDiscovery?.data?.total ?? 0)}
-            {' '}people to explore
-          </span>
-          <button
-            type="button"
-            className="swipe-accept"
-            aria-label="Accept profile"
-            disabled={decisionSaving}
-            onClick={() => void handleDecision('connect')}
-          >
-            ✓
+            Retry loading more profiles
           </button>
         </div>
       )}
+
+
       {decisionError && <p className="dashboard-alert" role="alert">{decisionError}</p>}
       {decisionMessage && <p className="dashboard-success" role="status">{decisionMessage}</p>}
     </section>

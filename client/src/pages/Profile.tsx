@@ -9,11 +9,16 @@ import {
   getAccountDetails,
   saveAccountDetails,
   type Gender,
+  setProfileActive,
 } from '../api/profileService';
+import ProfileBioEditor from '../components/ProfileBioEditor';
 import ProfileInterests from '../components/ProfileInterests';
 import ProfilePhotoManager from '../components/ProfilePhotoManager';
 import ProfileShowcase from '../components/ProfileShowcase';
 import ProfileSocialLinks from '../components/ProfileSocialLinks';
+import ProfilePreferencesForm from '../components/ProfilePreferencesForm';
+import LocationSettings from '../components/LocationSettings';
+
 
 const MODES: { value: ProfileMode; label: string }[] = [
   { value: 'friends', label: 'Friends' },
@@ -30,11 +35,10 @@ function Profile() {
   const { profileId: routeProfileId } = useParams<{ profileId?: string }>();
   const navigate = useNavigate();
   const [profiles, setProfiles] = useState<UserProfile[]>([]);
-  const [mode, setMode] = useState<ProfileMode>('friends');
   const [isLoading, setIsLoading] = useState(true);
-  const [isSaving, setIsSaving] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [saveError, setSaveError] = useState('');
+  const [updatingMode, setUpdatingMode] = useState<ProfileMode | null>(null);
   const [message, setMessage] = useState('');
   const [gender, setGender] = useState<Gender | ''>('');
   const [accountDisplayName, setAccountDisplayName] = useState('');
@@ -42,6 +46,7 @@ function Profile() {
   const [email, setEmail] = useState('');
   const [profileEmail, setProfileEmail] = useState('');
   const [age, setAge] = useState('');
+  const [birthDate, setBirthDate] = useState('');
   const [detailsSaving, setDetailsSaving] = useState(false);
   const [detailsError, setDetailsError] = useState('');
   const [detailsMessage, setDetailsMessage] = useState('');
@@ -50,6 +55,8 @@ function Profile() {
   const [photoManagerOpen, setPhotoManagerOpen] = useState(false);
   const [profileDeleting, setProfileDeleting] = useState(false);
   const [profileDeleteError, setProfileDeleteError] = useState('');
+  const [smokes, setSmokes] = useState<boolean | null>(null);
+  const [drinks, setDrinks] = useState<boolean | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -64,11 +71,14 @@ function Profile() {
         if (!cancelled) {
           setProfiles(savedProfiles);
           setGender(details.gender ?? '');
+          setSmokes(details.smokes ?? null);
+          setDrinks(details.drinks ?? null);
           setAccountDisplayName(details.displayName ?? '');
           setPhoneNumber(details.phoneNumber ?? '');
           setEmail(details.email);
           setProfileEmail(details.profileEmail ?? '');
           setAge(details.age ? String(details.age) : '');
+          setBirthDate(details.birthDate ?? '');
         }
       } catch (error) {
         if (!cancelled) {
@@ -87,44 +97,58 @@ function Profile() {
       cancelled = true;
     };
   }, []);
-
-  const modeExists = profiles.some((profile) => profile.mode === mode);
-  const allModesCreated = MODES.every((option) =>
-    profiles.some((profile) => profile.mode === option.value),
-  );
   const selectedProfile = profiles.find(
     (profile) => profile.id === routeProfileId,
   );
 
-  const handleSubmit = async (event: SubmitEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (isSaving || modeExists) return;
+  const handleToggleMode = async (targetMode: ProfileMode) => {
+    if (updatingMode) return;
 
-    setIsSaving(true);
+    const existing = profiles.find(
+      (profile) => profile.mode === targetMode,
+    );
+
+    setUpdatingMode(targetMode);
     setSaveError('');
     setMessage('');
 
     try {
-      const profile = await createProfile(mode);
+      if (!existing) {
+        const created = await createProfile(targetMode);
 
-      setProfiles((current) => [...current, profile]);
-      setMessage('Profile created successfully!');
+        setProfiles((current) => [...current, created]);
 
-      const nextMode = MODES.find(
-        (option) =>
-          option.value !== profile.mode &&
-          !profiles.some((saved) => saved.mode === option.value),
-      );
+        setMessage(
+          `${getModeLabel(targetMode)} enabled. Open it to finish setting up your profile.`,
+        );
+      } else {
+        const isActive = await setProfileActive(
+          existing.id,
+          !existing.isActive,
+        );
 
-      if (nextMode) setMode(nextMode.value);
+        setProfiles((current) =>
+          current.map((profile) =>
+            profile.id === existing.id
+              ? { ...profile, isActive }
+              : profile,
+          ),
+        );
+
+        setMessage(
+          isActive
+            ? `${getModeLabel(targetMode)} enabled.`
+            : `${getModeLabel(targetMode)} paused. Existing chats remain available.`,
+        );
+      }
     } catch (error) {
       setSaveError(
         error instanceof Error
           ? error.message
-          : 'Unable to create your profile.',
+          : 'Unable to update this profile.',
       );
     } finally {
-      setIsSaving(false);
+      setUpdatingMode(null);
     }
   };
 
@@ -135,16 +159,6 @@ function Profile() {
     if (!gender || detailsSaving) return;
 
     const trimmedProfileEmail = profileEmail.trim();
-    const trimmedAge = age.trim();
-    if (
-      trimmedAge &&
-      (!/^\d+$/.test(trimmedAge) ||
-        Number(trimmedAge) < 13 ||
-        Number(trimmedAge) > 120)
-    ) {
-      setDetailsError('Age must be a whole number between 13 and 120.');
-      return;
-    }
 
     setDetailsSaving(true);
     setDetailsError('');
@@ -153,17 +167,22 @@ function Profile() {
     try {
       const details = await saveAccountDetails({
         gender,
+        smokes,
+        drinks,
         displayName: accountDisplayName.trim(),
         phoneNumber: phoneNumber.trim(),
         profileEmail: trimmedProfileEmail,
-        age: trimmedAge ? Number(trimmedAge) : null,
+        birthDate: birthDate || null,
       });
 
       setGender(details.gender ?? '');
+      setSmokes(details.smokes ?? null);
+      setDrinks(details.drinks ?? null);
       setAccountDisplayName(details.displayName ?? '');
       setPhoneNumber(details.phoneNumber ?? '');
       setProfileEmail(trimmedProfileEmail);
-      setAge(trimmedAge);
+      setBirthDate(details.birthDate ?? '');
+      setAge(details.age == null ? '' : String(details.age));
 
       if (details.displayName) {
         const savedName = details.displayName;
@@ -230,7 +249,9 @@ function Profile() {
   }
 
   return (
-    <section className="profile-page">
+    <section
+      className={`profile-page${routeProfileId ? '' : ' profile-overview'}`}
+    >
       <header className="profile-page-header">
         <div>
           <p className="profile-eyebrow">Your space</p>
@@ -244,28 +265,69 @@ function Profile() {
       </header>
 
       {!routeProfileId && (
-        profiles.length === 0 ? (
-          <p>Create your first profile to get started.</p>
-        ) : (
-          <div className="profile-card-grid">
-            {profiles.map((profile) => (
-              <Link
-                className="profile-card-trigger"
-                key={profile.id}
-                to={`/profile/${encodeURIComponent(profile.id)}`}
-                aria-label={`Open your ${getModeLabel(profile.mode)} profile editor`}
+        <div className="profile-mode-grid">
+          {MODES.map((option) => {
+            const profile = profiles.find(
+              (saved) => saved.mode === option.value,
+            );
+            const active = profile?.isActive ?? false;
+
+            return (
+              <article
+                key={option.value}
+                className={`profile-mode-card${active ? '' : ' is-paused'}`}
               >
-                <ProfileShowcase
-                  profileId={profile.id}
-                  displayName={profile.displayName}
-                  mode={profile.mode}
-                  age={age}
-                  compact
-                />
-              </Link>
-            ))}
-          </div>
-        )
+                <div className="profile-mode-card-header">
+                  <h3>{option.label}</h3>
+
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={active}
+                    aria-label={`Enable ${option.label} profile`}
+                    disabled={updatingMode !== null}
+                    onClick={() => void handleToggleMode(option.value)}
+                    className="profile-mode-switch"
+                  >
+                    <span aria-hidden="true" />
+                    {updatingMode === option.value
+                      ? 'Saving…'
+                      : active ? 'On' : 'Off'}
+                  </button>
+                </div>
+
+                {profile ? (
+                  <Link
+                    className="profile-card-trigger"
+                    to={`/profile/${encodeURIComponent(profile.id)}`}
+                    aria-label={`Edit your ${option.label} profile`}
+                  >
+                    <ProfileShowcase
+                      profileId={profile.id}
+                      displayName={profile.displayName}
+                      mode={profile.mode}
+                      age={age}
+                      compact
+                    />
+                  </Link>
+                ) : (
+                  <div className="profile-mode-empty">
+                    <span className="user-placeholder-icon" aria-hidden="true" />
+                    <p>Turn on {option.label} to set up this profile.</p>
+                  </div>
+                )}
+
+                <p className="profile-mode-status">
+                  {active
+                    ? 'Enabled — complete profiles can appear in discovery.'
+                    : profile
+                      ? 'Paused — hidden from discovery. Your details and chats are kept.'
+                      : 'Not enabled yet.'}
+                </p>
+              </article>
+            );
+          })}
+        </div>
       )}
 
       {routeProfileId && !selectedProfile && (
@@ -299,16 +361,17 @@ function Profile() {
           <div className={`profile-editor-workspace${photoManagerOpen ? ' photo-manager-open' : ''}`}>
             {photoManagerOpen && (
               <ProfilePhotoManager
+                key={selectedProfile.id}
                 profileId={selectedProfile.id}
                 onCancel={() => setPhotoManagerOpen(false)}
                 onSaved={() => {
-                  setPhotoManagerOpen(false);
                   setProfileRefreshKey((current) => current + 1);
                 }}
               />
             )}
             <div className="profile-editor-card-column">
               <ProfileShowcase
+                key={selectedProfile.id}
                 profileId={selectedProfile.id}
                 displayName={selectedProfile.displayName}
                 mode={selectedProfile.mode}
@@ -381,6 +444,41 @@ function Profile() {
                 <option value="other">Other</option>
               </select>
 
+              <label htmlFor="account-smokes">Do you smoke?</label>
+              <select
+                id="account-smokes"
+                value={smokes === null ? '' : smokes ? 'yes' : 'no'}
+                disabled={detailsSaving}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setSmokes(value === '' ? null : value === 'yes');
+                }}
+              >
+                <option value="">Prefer not to say</option>
+                <option value="no">No</option>
+                <option value="yes">Yes</option>
+              </select>
+
+              <label htmlFor="account-drinks">Do you drink?</label>
+              <select
+                id="account-drinks"
+                value={drinks === null ? '' : drinks ? 'yes' : 'no'}
+                disabled={detailsSaving}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setDrinks(value === '' ? null : value === 'yes');
+                }}
+              >
+                <option value="">Prefer not to say</option>
+                <option value="no">No</option>
+                <option value="yes">Yes</option>
+              </select>
+
+              <p className="profile-editor-note">
+                Smoking and drinking details are shared across all your profiles.
+                Matching preferences can be different for each mode.
+              </p>
+
               <label htmlFor="profile-email">Public email (optional)</label>
               <input
                 id="profile-email"
@@ -393,17 +491,15 @@ function Profile() {
                 disabled={detailsSaving}
               />
 
-              <label htmlFor="profile-age">Age (optional)</label>
+              <label htmlFor="profile-birth-date">Birth date (optional)</label>
               <input
-                id="profile-age"
-                type="number"
-                min="13"
-                max="120"
-                inputMode="numeric"
-                value={age}
-                onChange={(event) => setAge(event.target.value)}
+                id="profile-birth-date"
+                type="date"
+                value={birthDate}
+                onChange={(event) => setBirthDate(event.target.value)}
                 disabled={detailsSaving}
               />
+              <p>Your birth date stays private. Your profile displays your age.</p>
 
               <button
                 type="submit"
@@ -417,12 +513,25 @@ function Profile() {
             </form>
           )}
 
+          {detailsEditorOpen && selectedProfile.mode !== 'organizations' && (
+            <ProfileBioEditor key={`bio-${selectedProfile.id}`} profile={selectedProfile}
+              onSaved={bio => setProfiles(current => current.map(profile =>
+                profile.id === selectedProfile.id ? { ...profile, bio } : profile
+              ))} />
+          )}
+
+          <LocationSettings />
+
+          <ProfilePreferencesForm
+            key={`preferences-${selectedProfile.id}`}
+            profileId={selectedProfile.id}
+            mode={selectedProfile.mode}
+          />
+
           <ProfileInterests
             key={selectedProfile.id}
             selectedProfileId={selectedProfile.id}
-            onInterestsChanged={() =>
-              setProfileRefreshKey((current) => current + 1)
-            }
+
           />
           <ProfileSocialLinks email={email} />
         </section>
@@ -430,41 +539,7 @@ function Profile() {
 
       {message && <p role="status">{message}</p>}
 
-      {!allModesCreated && (
-        <form className="profile-create-form" onSubmit={handleSubmit} aria-busy={isSaving}>
-          <div>
-            <p className="profile-eyebrow">Add another</p>
-            <h3>Create a profile</h3>
-            <p>Each mode gets its own photos, interests, and profile card.</p>
-          </div>
-
-          <label htmlFor="profile-mode">Profile mode</label>
-          <select
-            id="profile-mode"
-            value={mode}
-            onChange={(event) => setMode(event.target.value as ProfileMode)}
-            disabled={isSaving}
-          >
-            {MODES.map((option) => (
-              <option
-                key={option.value}
-                value={option.value}
-                disabled={profiles.some(
-                  (profile) => profile.mode === option.value,
-                )}
-              >
-                {option.label}
-              </option>
-            ))}
-          </select>
-
-          {saveError && <p role="alert">{saveError}</p>}
-
-          <button type="submit" disabled={isSaving || modeExists}>
-            {isSaving ? 'Creating…' : 'Create profile'}
-          </button>
-        </form>
-      )}
+    {saveError && <p role="alert">{saveError}</p>}
     </section>
   );
 }

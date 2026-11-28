@@ -1,3 +1,4 @@
+const { artistImages } = require('../services/artist-images');
 const express = require('express');
 
 const router = express.Router();
@@ -84,7 +85,10 @@ router.get('/search', async (req, res) => {
       }];
     });
 
-    return res.json({ results });
+    const images = await artistImages(results.map(artist => artist.externalId));
+    return res.json({ results: results.map(artist => ({
+      ...artist, imageUrl: images.get(artist.externalId) ?? null,
+    })) });
   } catch (error) {
     const timedOut = error.name === 'TimeoutError';
 
