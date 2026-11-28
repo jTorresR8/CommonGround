@@ -1,3 +1,4 @@
+import PersonProfileDialog from '../components/PersonProfileDialog';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -8,6 +9,7 @@ import {
   type ProfileConversation,
   unmatchProfile,
   blockMatchedUser,
+  type UserProfile,
 } from '../api/profileService';
 import type { User } from '../App';
 import ChatPanel from '../components/ChatPanel';
@@ -15,48 +17,6 @@ import { io } from 'socket.io-client';
 
 interface DashboardProps {
   user: User;
-}
-
-const MOCK_MATCHES: ProfileMatch[] = [
-  {
-    matchId: 'mock-match-riley',
-    profileId: 'mock-friends-1',
-    displayName: 'Riley',
-    mode: 'friends',
-    matchedAt: '2026-01-01T12:00:00.000Z',
-  },
-  {
-    matchId: 'mock-match-maya',
-    profileId: 'mock-dating-1',
-    displayName: 'Maya',
-    mode: 'dating',
-    matchedAt: '2026-01-02T12:00:00.000Z',
-  },
-];
-
-const MOCK_CONVERSATIONS: ProfileConversation[] = [
-  {
-    matchId: 'mock-match-riley',
-    profileId: 'mock-friends-1',
-    displayName: 'Riley',
-    mode: 'friends',
-    lastMessage: 'Hey! I’m Riley. We should compare interests sometime.',
-    lastMessageAt: '2026-01-01T12:00:00.000Z',
-    lastSenderProfileId: 'mock-friends-1',
-  },
-  {
-    matchId: 'mock-match-maya',
-    profileId: 'mock-dating-1',
-    displayName: 'Maya',
-    mode: 'dating',
-    lastMessage: 'Coffee and live music are a great combination.',
-    lastMessageAt: '2026-01-02T12:00:00.000Z',
-    lastSenderProfileId: 'mock-dating-1',
-  },
-];
-
-function isMockMatch(matchId: string) {
-  return matchId.startsWith('mock-match-');
 }
 
 export default function MemberDashboard({ user }: DashboardProps) {
@@ -68,6 +28,8 @@ export default function MemberDashboard({ user }: DashboardProps) {
     error?: string;
   } | null>(null);
   const [matchesRefresh, setMatchesRefresh] = useState(0);
+  const [openMatchId, setOpenMatchId] = useState('');
+  const [mobileView, setMobileView] = useState<'matches' | 'messages'>('matches');
   const [selectedChat, setSelectedChat] = useState<{
     matchId: string;
     name: string;
@@ -91,13 +53,18 @@ export default function MemberDashboard({ user }: DashboardProps) {
 
   const [blocking, setBlocking] = useState(false);
 
+  const [profiles, setProfiles] = useState<UserProfile[]>([]);
+  const [profilesLoading, setProfilesLoading] = useState(true);
+  const [profileError, setProfileError] = useState('');
+
   useEffect(() => {
     let disposed = false;
 
     const socket = io({
       autoConnect: false,
       withCredentials: true,
-      transports: ['websocket'],
+      transports: ['polling'],
+      upgrade: false,
       auth: (callback: (data: { csrfToken: string }) => void) => {
         void fetch('/api/auth/csrf', {
           credentials: 'include',
@@ -152,22 +119,36 @@ export default function MemberDashboard({ user }: DashboardProps) {
 
   useEffect(() => {
     let cancelled = false;
-    async function loadProfile() {
+
+    async function loadProfiles() {
       try {
         const data = await getProfiles();
-        if (!cancelled) {
-          if (data.length === 0) {
-            navigate('/onboarding', { replace: true });
-            return;
-          }
-          setProfileId(data[0].id);
+
+        if (cancelled) return;
+
+        if (data.length === 0) {
+          navigate('/onboarding', { replace: true });
+          return;
         }
-      } catch {
-        if (!cancelled) setProfileId('');
+
+        const messagingProfiles = data.filter(profile => profile.mode !== 'organizations');
+        setProfiles(messagingProfiles);
+        setProfileId(messagingProfiles[0]?.id ?? '');
+      } catch (error) {
+        if (!cancelled) {
+          setProfileError(
+            error instanceof Error
+              ? error.message
+              : 'Unable to load your profiles.',
+          );
+        }
+      } finally {
+        if (!cancelled) setProfilesLoading(false);
       }
     }
 
-    void loadProfile();
+    void loadProfiles();
+
     return () => {
       cancelled = true;
     };
@@ -183,11 +164,16 @@ export default function MemberDashboard({ user }: DashboardProps) {
         const data = await getProfileMatches(profileId);
 
         if (!cancelled) {
-          setMatchesState({ profileId, data: [...MOCK_MATCHES, ...data] });
+          setMatchesState({ profileId, data });
         }
       } catch (error) {
         if (!cancelled) {
-          setMatchesState({ profileId, data: MOCK_MATCHES });
+          setMatchesState({
+            profileId,
+            error: error instanceof Error
+              ? error.message
+              : 'Unable to load matches.',
+          });
         }
       }
     }
@@ -214,14 +200,16 @@ export default function MemberDashboard({ user }: DashboardProps) {
         const data = await getProfileConversations(profileId);
 
         if (!cancelled) {
-          setConversationsState({
-            profileId,
-            data: [...MOCK_CONVERSATIONS, ...data],
-          });
+          setConversationsState({ profileId, data });
         }
       } catch (error) {
         if (!cancelled) {
-          setConversationsState({ profileId, data: MOCK_CONVERSATIONS });
+          setConversationsState({
+            profileId,
+            error: error instanceof Error
+              ? error.message
+              : 'Unable to load conversations.',
+          });
         }
       }
     }
@@ -253,30 +241,6 @@ export default function MemberDashboard({ user }: DashboardProps) {
     setMatchActionMessage('');
 
     try {
-      if (isMockMatch(matchId)) {
-        setMatchesState((current) =>
-          current?.data
-            ? {
-                ...current,
-                data: current.data.filter((match) => match.matchId !== matchId),
-              }
-            : current,
-        );
-        setConversationsState((current) =>
-          current?.data
-            ? {
-                ...current,
-                data: current.data.filter(
-                  (conversation) => conversation.matchId !== matchId,
-                ),
-              }
-            : current,
-        );
-        setSelectedChat(null);
-        setMatchActionMessage(`You unmatched with ${name}.`);
-        return;
-      }
-
       await unmatchProfile(matchId);
 
       setSelectedChat((current) =>
@@ -334,30 +298,6 @@ export default function MemberDashboard({ user }: DashboardProps) {
     setMatchActionMessage('');
 
     try {
-      if (isMockMatch(matchId)) {
-        setSelectedChat(null);
-        setMatchesState((current) =>
-          current?.data
-            ? {
-                ...current,
-                data: current.data.filter((match) => match.matchId !== matchId),
-              }
-            : current,
-        );
-        setConversationsState((current) =>
-          current?.data
-            ? {
-                ...current,
-                data: current.data.filter(
-                  (conversation) => conversation.matchId !== matchId,
-                ),
-              }
-            : current,
-        );
-        setMatchActionMessage(`You blocked ${name} across all modes.`);
-        return;
-      }
-
       await blockMatchedUser(matchId);
 
       setSelectedChat(null);
@@ -385,9 +325,56 @@ export default function MemberDashboard({ user }: DashboardProps) {
         <p className="profile-eyebrow">Your space</p>
         <h2>Member Dashboard</h2>
         <p>Welcome back, {user.email || 'Member'}.</p>
+        {profilesLoading ? (
+          <p role="status">Loading your profiles…</p>
+        ) : profileError ? (
+          <p role="alert">{profileError}</p>
+        ) : profiles.length === 0 ? (
+          <p>Use a friends, dating, or study buddy profile to message your matches.</p>
+        ) : (
+          <div className="dashboard-profile-control">
+            <label htmlFor="dashboard-profile">
+              View matches and messages for
+            </label>
+
+            <select
+              id="dashboard-profile"
+              value={profileId}
+              disabled={blocking || unmatching}
+              onChange={(event) => {
+                setOpenMatchId('');
+                setSelectedChat(null);
+                setMatchesState(null);
+                setConversationsState(null);
+                setMatchActionError('');
+                setMatchActionMessage('');
+                setProfileId(event.target.value);
+              }}
+            >
+              {profiles.map((profile) => (
+                <option key={profile.id} value={profile.id}>
+                  {profile.displayName}
+                  {' — '}
+                  {profile.mode.replaceAll('_', ' ')}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </header>
-      <div className="dashboard-layout">
-        <section className="dashboard-panel dashboard-activity" aria-label="Matches">
+      {profileId && <div className="dashboard-layout" data-view={mobileView}>
+        <div className="theme-toggle dashboard-view-tabs" role="group" aria-label="Dashboard view">
+          {(['matches', 'messages'] as const).map(view => (
+            <button key={view} type="button"
+              className={`theme-button${mobileView === view ? ' active' : ''}`}
+              aria-pressed={mobileView === view}
+              aria-controls={`dashboard-${view}`}
+              onClick={() => setMobileView(view)}>
+              {view === 'matches' ? 'Matches' : 'Messages'}
+            </button>
+          ))}
+        </div>
+        <section id="dashboard-matches" className="dashboard-panel dashboard-activity" aria-label="Matches">
           <div className="dashboard-section-heading">
             <div>
               <p className="profile-eyebrow">Stay connected</p>
@@ -424,18 +411,28 @@ export default function MemberDashboard({ user }: DashboardProps) {
                       key={match.matchId}
                       className="dashboard-match-row"
                     >
-                      <div className="dashboard-match-photo dashboard-match-placeholder" aria-hidden="true">
-                        <span className="user-placeholder-icon" />
-                      </div>
+                      <button className="dashboard-match-preview" type="button"
+                        aria-label={`View ${match.displayName}'s full profile${match.isDemo ? ' (fictional demo profile)' : ''}`}
+                        onClick={() => setOpenMatchId(match.matchId)}>
+                        <span className="dashboard-match-photo dashboard-match-placeholder">
+                          {match.photoUrl ? <img src={match.photoUrl} alt="" /> : <span className="user-placeholder-icon" />}
+                        </span>
+                        <span className="dashboard-match-content">
+                          {match.isDemo && <span>Fictional demo profile</span>}
+                          <strong>{match.displayName}{match.age != null && `, ${match.age}`}</strong>
+                          <span className="dashboard-match-meta">{match.mode.replaceAll('_', ' ')} · Mutual match</span>
+                        </span>
+                      </button>
+                      {openMatchId === match.matchId && (
+                        <PersonProfileDialog candidate={match} mode={match.mode} onClose={() => setOpenMatchId('')}
+                          onMessage={setMatchActionMessage} onError={setMatchActionError} />
+                      )}
                       <div className="dashboard-match-content">
-                        <strong>{match.displayName}</strong>
-                        <p className="dashboard-match-meta">
-                          {match.mode.replaceAll('_', ' ')} · Mutual match
-                        </p>
                         <div className="dashboard-match-actions">
                           <button
                         type="button"
                         onClick={() => {
+                          setMobileView('messages');
                           setSelectedChat({
                             matchId: match.matchId,
                             name: match.displayName,
@@ -487,7 +484,22 @@ export default function MemberDashboard({ user }: DashboardProps) {
               )}
         </section>
 
-        <section className="dashboard-panel dashboard-messages" aria-label="Messages">
+        <section id="dashboard-messages" className="dashboard-panel dashboard-messages" aria-label="Messages">
+          {selectedChat && selectedChat.profileId === profileId ? (
+            <>
+              <button type="button" className="dashboard-action-button" onClick={() => setSelectedChat(null)}>← All conversations</button>
+                <ChatPanel
+                  key={`${profileId}:${selectedChat.matchId}`}
+                  matchId={selectedChat.matchId}
+                  name={selectedChat.name}
+                  onMessageSent={() =>
+                    setConversationsRefresh((current) => current + 1)
+                  }
+                  liveRefresh={liveRefresh}
+                />
+            </>
+          ) : (
+            <>
           <div className="dashboard-section-heading">
             <div>
               <p className="profile-eyebrow">Stay connected</p>
@@ -522,10 +534,6 @@ export default function MemberDashboard({ user }: DashboardProps) {
                     <li key={conversation.matchId}>
                       <button
                         type="button"
-                        aria-pressed={
-                          selectedChat?.profileId === profileId &&
-                          selectedChat.matchId === conversation.matchId
-                        }
                         onClick={() => {
                           setSelectedChat({
                             matchId: conversation.matchId,
@@ -555,20 +563,10 @@ export default function MemberDashboard({ user }: DashboardProps) {
                 </p>
               )}
 
-              {selectedChat?.profileId === profileId && (
-                <ChatPanel
-                  key={`${profileId}:${selectedChat.matchId}`}
-                  matchId={selectedChat.matchId}
-                  name={selectedChat.name}
-                  mock={isMockMatch(selectedChat.matchId)}
-                  onMessageSent={() =>
-                    setConversationsRefresh((current) => current + 1)
-                  }
-                  liveRefresh={liveRefresh}
-                />
-              )}
+            </>
+          )}
         </section>
-      </div>
+      </div>}
     </div>
   );
 }

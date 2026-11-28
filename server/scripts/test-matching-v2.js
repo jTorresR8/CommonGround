@@ -13,15 +13,22 @@ for (const [slug, parent] of [
   rows.push({ slug, level: 'specific', parents: [parent] });
 for (let i = 0; i < 50; i++)
   rows.push({ slug: `x${i}`, level: 'specific', parents: [] });
+for (const slug of ['h3', 'h4', 'h5', 'h6'])
+  rows.push({ slug, level: 'specific', parents: ['horror'] });
 const compare = createMatcher(rows),
   seq = (start, n) => Array.from({ length: n }, (_, i) => `x${start + i}`);
 const cases = [
   ['Identical three', seq(0, 3), seq(0, 3), 100],
   ['Same genre', ['h1'], ['h2'], 70],
   ['Broad movies only', ['h1'], ['c1'], 15],
-  ['3 shared, 2 extra', seq(0, 3), seq(0, 5), 80],
-  ['3 shared out of 20', seq(0, 3), seq(0, 20), 40],
+  ['3 shared, 2 extra', seq(0, 3), seq(0, 5), 92],
+  ['3 shared out of 20', seq(0, 3), seq(0, 20), 76],
   ['1 shared, 20 each', seq(0, 20), ['x0', ...seq(20, 19)], 16],
+  ['3 of 3 shared with 9', seq(0, 3), seq(0, 9), 84],
+  ['2 of 3 shared with 9', seq(0, 3), [...seq(0, 2), ...seq(10, 7)], 63],
+  ['1 of 3 shared with 9', seq(0, 3), ['x0', ...seq(10, 8)], 40],
+  ['Equal-size half overlap', seq(0, 6), [...seq(0, 3), ...seq(10, 3)], 60],
+  ['3 related pairs with 9', ['h1', 'h2', 'h3'], ['h4', 'h5', 'h6', ...seq(0, 6)], 59],
   ['No overlap', seq(0, 3), seq(20, 3), 0],
   ['Interest order', ['x2', 'x0', 'x1'], ['x0', 'x1', 'x2'], 100],
 ];

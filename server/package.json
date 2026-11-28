@@ -5,7 +5,9 @@
   "main": "index.js",
   "scripts": {
     "test": "node scripts/test-matching-v2.js && node scripts/test-eligibility.js && node scripts/test-discovery.js && node scripts/test-catalog-routes.js",
-    "dev": "nodemon index.js"
+    "dev": "nodemon index.js",
+    "start": "node index.js"
+
   },
   "keywords": [],
   "author": "",

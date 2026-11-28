@@ -1,5 +1,8 @@
 const path = require('node:path');
 const mysql = require('mysql2/promise');
+const {
+  getBookMetadata,
+} = require('./book-search-metadata');
 
 require('dotenv').config({
   path: path.join(__dirname, '..', '.env'),
@@ -25,11 +28,69 @@ const genreMappings = [
   },
 ];
 
+async function saveBookMetadata(db, interestId, metadata) {
+  if (!metadata) return;
+
+  const authors = metadata.authors
+    .filter((name) => typeof name === 'string' && name.trim())
+    .map((name) => name.trim());
+
+  const year = Number.isInteger(metadata.firstPublishYear) &&
+    metadata.firstPublishYear > 0 &&
+    metadata.firstPublishYear <= 9999
+    ? metadata.firstPublishYear
+    : null;
+
+  await db.execute(
+    `INSERT INTO book_metadata
+       (interest_id, authors_json, first_publish_year, image_url)
+     VALUES (?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE
+       authors_json = IF(
+         JSON_LENGTH(VALUES(authors_json)) > 0,
+         VALUES(authors_json),
+         authors_json
+       ),
+       first_publish_year = COALESCE(
+         VALUES(first_publish_year), first_publish_year
+       ),
+       image_url = COALESCE(VALUES(image_url), image_url)`,
+    [
+      interestId,
+      JSON.stringify(authors),
+      year,
+      metadata.imageUrl,
+    ],
+  );
+}
+
 async function importBook(db, externalId) {
   const userAgent = process.env.OPEN_LIBRARY_USER_AGENT?.trim();
 
   if (typeof externalId !== 'string' || !/^OL\d+W$/.test(externalId)) {
     throw new Error('Provide a valid Open Library work ID.');
+  }
+
+  const metadata = getBookMetadata(externalId);
+
+  const [existingBooks] = await db.execute(
+    `SELECT CAST(i.id AS CHAR) AS id
+    FROM interest_sources s
+    JOIN interests i ON i.id = s.interest_id
+    WHERE s.source_name = 'openlibrary'
+      AND s.entity_type = 'work'
+      AND s.external_id = ?
+      AND i.kind = 'book'
+    LIMIT 1`,
+    [externalId],
+  );
+
+  if (existingBooks.length) {
+    const interestId = existingBooks[0].id;
+
+    await saveBookMetadata(db, interestId, metadata);
+
+    return interestId;
   }
 
   if (!userAgent) {
@@ -155,6 +216,8 @@ async function importBook(db, externalId) {
       await link(readingId, genreId);
       await link(genreId, bookId);
     }
+
+    await saveBookMetadata(db, bookId, metadata);
 
     await db.commit();
 

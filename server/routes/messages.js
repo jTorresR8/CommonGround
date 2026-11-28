@@ -61,8 +61,6 @@ module.exports = function createMessageRoutes(pool) {
          WHERE m.id = ?
            AND mine.user_id = ?
            AND m.ended_at IS NULL
-           AND mine.is_active = 1
-           AND other.is_active = 1
            AND NOT EXISTS (
              SELECT 1 FROM user_blocks b
              WHERE (b.blocker_user_id = mine.user_id
@@ -154,8 +152,6 @@ module.exports = function createMessageRoutes(pool) {
             WHERE m.id = ?
                 AND mine.user_id = ?
                 AND m.ended_at IS NULL
-                AND mine.is_active = 1
-                AND other.is_active = 1
                 AND NOT EXISTS (
                 SELECT 1 FROM user_blocks b
                 WHERE (b.blocker_user_id = mine.user_id
@@ -229,13 +225,9 @@ module.exports = function createMessageRoutes(pool) {
         const io = req.app.get('io');
 
         if (io) {
-            io.to(`user:${matches[0].myUserId}`)
+          io.to(`user:${matches[0].myUserId}`)
             .to(`user:${matches[0].otherUserId}`)
             .emit('messages:changed');
-
-        io.to(`user:${myUserId}`)
-          .to(`user:${otherUserId}`)
-          .emit('relationships:changed');
         }
 
         return res.status(201).json({ message: messages[0] });

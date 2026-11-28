@@ -108,11 +108,16 @@ function createMatcher(rows) {
     }
     // Broad-only pairs are reported, but do not increase meaningful coverage.
     const meaningful = pairs.filter((x) => x.similarity > 0.15);
-    const coverage = (2 * meaningful.length) / (a.length + b.length);
+    const balancedCoverage =
+      (2 * meaningful.length) / (a.length + b.length);
+    const smallerProfileOverlap =
+      meaningful.length / Math.min(a.length, b.length);
+    // Reward overlap with the smaller profile while retaining a size penalty.
+    const coverage = 0.6 * smallerProfileOverlap + 0.4 * balancedCoverage;
     const strength = meaningful.length
       ? meaningful.reduce((sum, x) => sum + x.similarity, 0) / meaningful.length
       : 0;
-    // The coverage multiplier prevents a single shared selection inflating the score.
+    // Coverage discounts matches supported by only a small part of the selections.
     const raw = meaningful.length
       ? strength * (0.7 + 0.3 * coverage) * Math.sqrt(coverage)
       : (0.15 * 2 * pairs.length) / (a.length + b.length);

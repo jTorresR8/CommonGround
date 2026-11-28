@@ -9,20 +9,22 @@ import ProfilePhotoImage from './ProfilePhotoImage';
 
 interface Props {
   profileId: string;
+  scope?: 'profiles' | 'club-media';
   onCancel: () => void;
   onSaved: () => void;
 }
 
-export default function ProfilePhotoManager({ profileId, onCancel, onSaved }: Props) {
+export default function ProfilePhotoManager({ profileId, onCancel, onSaved, scope = 'profiles' }: Props) {
   const [photos, setPhotos] = useState<ProfilePhoto[]>([]);
+  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    void getProfilePhotos(profileId).then(setPhotos).catch((loadError) => {
+    void getProfilePhotos(profileId, scope).then(setPhotos).catch((loadError) => {
       setError(loadError instanceof Error ? loadError.message : 'Unable to load photos.');
-    });
-  }, [profileId]);
+    }).finally(() => setLoading(false));
+  }, [profileId, scope]);
 
   async function handleUpload(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -31,7 +33,7 @@ export default function ProfilePhotoManager({ profileId, onCancel, onSaved }: Pr
     setBusy(true);
     setError('');
     try {
-      const photo = await uploadProfilePhoto(profileId, file);
+      const photo = await uploadProfilePhoto(profileId, file, scope);
       setPhotos((current) => [...current, photo]);
       onSaved();
     } catch (uploadError) {
@@ -44,7 +46,7 @@ export default function ProfilePhotoManager({ profileId, onCancel, onSaved }: Pr
   async function handleDelete(photoId: string) {
     setBusy(true);
     try {
-      await deleteProfilePhoto(profileId, photoId);
+      await deleteProfilePhoto(profileId, photoId, scope);
       setPhotos((current) => current.filter((photo) => photo.id !== photoId));
       onSaved();
     } catch (deleteError) {
@@ -57,7 +59,7 @@ export default function ProfilePhotoManager({ profileId, onCancel, onSaved }: Pr
   return (
     <aside className="profile-photo-manager">
       <div className="profile-photo-manager-header">
-        <div><p className="profile-eyebrow">Media</p><h3>Profile photos</h3><p>Upload up to 9 JPG, PNG, or WebP images.</p></div>
+        <div><p className="profile-eyebrow">Media</p><h3>{scope === 'club-media' ? 'Club photos' : 'Profile photos'}</h3><p>Upload up to 9 JPG, PNG, or WebP images.</p></div>
         <button type="button" onClick={onCancel} disabled={busy}>Close</button>
       </div>
       <div className="profile-photo-grid">
@@ -67,7 +69,8 @@ export default function ProfilePhotoManager({ profileId, onCancel, onSaved }: Pr
             <button type="button" className="profile-photo-remove" onClick={() => void handleDelete(photo.id)} disabled={busy}>×</button>
           </div>
         ))}
-        {photos.length < 9 && (
+        {loading && <p role="status">Loading photos…</p>}
+        {!loading && photos.length < 9 && (
           <label className="profile-photo-slot-add">
             <span aria-hidden="true">+</span><span>Add photo</span>
             <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => void handleUpload(event)} disabled={busy} />

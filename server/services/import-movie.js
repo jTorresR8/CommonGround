@@ -102,6 +102,28 @@ async function importMovie(connection, externalId) {
       );
     }
 
+    const posterUrl =
+      typeof movie.poster_path === 'string' &&
+      /^\/[a-zA-Z0-9._-]+$/.test(movie.poster_path)
+        ? `https://image.tmdb.org/t/p/w185${movie.poster_path}`
+        : null;
+
+    const releaseDate =
+      typeof movie.release_date === 'string' &&
+      /^\d{4}-\d{2}-\d{2}$/.test(movie.release_date)
+        ? movie.release_date
+        : null;
+
+    await connection.execute(
+      `INSERT INTO movie_metadata
+        (interest_id, release_date, poster_url)
+      VALUES (?, ?, ?)
+      ON DUPLICATE KEY UPDATE
+        release_date = COALESCE(VALUES(release_date), release_date),
+        poster_url = COALESCE(VALUES(poster_url), poster_url)`,
+      [movieInterestId, releaseDate, posterUrl],
+    );
+
     await connection.commit();
 
     return String(movieInterestId);
