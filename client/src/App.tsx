@@ -6,6 +6,9 @@ import Profile from './pages/Profile';
 import Register from './pages/Register';
 import MemberDashboard from './pages/MemberDashboard';
 import AdminDashboard from './pages/AdminDashboard';
+import Onboarding from './pages/Onboarding';
+import Clubs from './pages/Clubs';
+import ClubBoard from './pages/ClubBoard';
 import { getCurrentUser, logout, type User } from './api/authService';
 import './App.css';
 
@@ -24,6 +27,9 @@ function App() {
   const [sessionError, setSessionError] = useState('');
   const [logoutError, setLogoutError] = useState('');
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(
+    () => window.localStorage.getItem('common-ground-sidebar') !== 'closed',
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -107,85 +113,167 @@ function App() {
     return () => mediaQuery.removeListener(handleThemeChange);
   }, [theme]);
 
+  useEffect(() => {
+    window.localStorage.setItem(
+      'common-ground-sidebar',
+      sidebarOpen ? 'open' : 'closed',
+    );
+  }, [sidebarOpen]);
+
   return (
-    <div className="app-shell">
-      <header className="app-header">
-        <h1>CommonGround</h1>
-
-        <div className="theme-toggle" aria-label="Theme selector">
-          {(['light', 'dark', 'system'] as ThemeMode[]).map((option) => (
-            <button
-              key={option}
-              type="button"
-              className={`theme-button ${theme === option ? 'active' : ''}`}
-              onClick={() => setTheme(option)}
-              aria-pressed={theme === option}
-            >
-              {option[0].toUpperCase() + option.slice(1)}
-            </button>
+    <div className={`app-shell${user ? ' app-shell-authenticated' : ''}${sidebarOpen ? '' : ' sidebar-collapsed'}`}>
+      <aside id="app-sidebar" className="app-sidebar">
+        <div className="app-brand">
+          <span>CommonGround</span>
+        </div>
+        <nav className="app-sidebar-nav" aria-label="Main navigation">
+          {user?.role !== 'admin' && (
+            <NavLink to="/">
+              <span aria-hidden="true">⌂</span>
+              Home
+            </NavLink>
+          )}
+          {sessionReady && (user ? (
+            <>
+              <NavLink to={dashboardPath}>
+                <span aria-hidden="true">◈</span>
+                Dashboard
+              </NavLink>
+              {user.role === 'member' && (
+                <>
+                  <NavLink to="/profile">
+                    <span aria-hidden="true">○</span>
+                    My profiles
+                  </NavLink>
+                  <NavLink to="/clubs">
+                    <span aria-hidden="true">◇</span>
+                    Clubs
+                  </NavLink>
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              <NavLink to="/login">
+                <span aria-hidden="true">→</span>
+                Log in
+              </NavLink>
+              <NavLink to="/register">
+                <span aria-hidden="true">+</span>
+                Register
+              </NavLink>
+            </>
           ))}
-        </div>
-      </header>
-
-      <nav className="app-nav" aria-label="Main navigation">
-        <NavLink to="/">Home</NavLink>
-        {sessionReady && (user ? (
-          <>
-            <NavLink to="/profile">Profile</NavLink>
-            <NavLink to={dashboardPath}>Dashboard</NavLink>
-            <button type="button" onClick={handleLogout} disabled={isLoggingOut}>
-              {isLoggingOut ? 'Signing out…' : 'Logout'}
+        </nav>
+        {user && (
+          <div className="app-sidebar-footer">
+            <div className="app-sidebar-user">
+              <span className="app-sidebar-avatar" aria-hidden="true">
+                {user.email.charAt(0).toUpperCase()}
+              </span>
+              <span>{user.email}</span>
+            </div>
+            <button type="button" className="app-logout" onClick={handleLogout} disabled={isLoggingOut}>
+              <span aria-hidden="true">↪</span>
+              {isLoggingOut ? 'Signing out…' : 'Log out'}
             </button>
-          </>
-        ) : (
-          <>
-            <NavLink to="/login">Login</NavLink>
-            <NavLink to="/register">Register</NavLink>
-          </>
-        ))}
-      </nav>
+          </div>
+        )}
+      </aside>
 
-      {logoutError && <p role="alert">{logoutError}</p>}
-
-      {isCheckingSession ? (
-        <p role="status">Checking your session…</p>
-      ) : sessionError ? (
-        <div>
-          <p role="alert">{sessionError}</p>
-          <button type="button" onClick={() => window.location.reload()}>
-            Try again
+      <main className="app-main">
+        <header className="app-header">
+          <button
+            type="button"
+            className="sidebar-toggle"
+            onClick={() => setSidebarOpen((current) => !current)}
+            aria-expanded={sidebarOpen}
+            aria-controls="app-sidebar"
+          >
+            <span aria-hidden="true">{sidebarOpen ? '‹' : '›'}</span>
+            <span>{sidebarOpen ? 'Hide menu' : 'Show menu'}</span>
           </button>
-        </div>
-      ) : (
-        <Routes>
-          <Route path="/" element={<Home />} />
-          <Route
-            path="/profile"
-            element={user ? <Profile /> : <Navigate to="/login" replace />}
-          />
-          <Route
-            path="/register"
-            element={user ? <Navigate to={dashboardPath} replace /> : <Register />}
-          />
-          <Route
-            path="/login"
-            element={user ? <Navigate to={dashboardPath} replace /> : <Login setUser={setUser} />}
-          />
-          <Route
-            path="/admin"
-            element={user?.role === 'admin'
-              ? <AdminDashboard key={user.id} user={user} />
-              : <Navigate to={user ? '/dashboard' : '/login'} replace />}
-          />
-          <Route
-            path="/dashboard"
-            element={user?.role === 'member'
-              ? <MemberDashboard key={user.id} user={user} />
-              : <Navigate to={user ? '/admin' : '/login'} replace />}
-          />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      )}
+          <h1>CommonGround</h1>
+          <div className="theme-toggle" aria-label="Theme selector">
+            {(['light', 'dark', 'system'] as ThemeMode[]).map((option) => (
+              <button
+                key={option}
+                type="button"
+                className={`theme-button ${theme === option ? 'active' : ''}`}
+                onClick={() => setTheme(option)}
+                aria-pressed={theme === option}
+              >
+                {option[0].toUpperCase() + option.slice(1)}
+              </button>
+            ))}
+          </div>
+        </header>
+
+        {logoutError && <p role="alert">{logoutError}</p>}
+
+        {isCheckingSession ? (
+          <p role="status">Checking your session…</p>
+        ) : sessionError ? (
+          <div>
+            <p role="alert">{sessionError}</p>
+            <button type="button" onClick={() => window.location.reload()}>
+              Try again
+            </button>
+          </div>
+        ) : (
+          <Routes>
+            <Route
+              path="/"
+              element={user?.role === 'admin' ? <Navigate to="/admin" replace /> : <Home key={user?.id ?? 'guest'} user={user} />}
+            />
+            <Route
+              path="/profile"
+              element={user?.role === 'member' ? <Profile /> : <Navigate to={user ? dashboardPath : '/login'} replace />}
+            />
+            <Route
+              path="/onboarding"
+              element={user?.role === 'member' ? <Onboarding /> : <Navigate to={user ? dashboardPath : '/login'} replace />}
+            />
+            <Route
+              path="/profile/:profileId"
+              element={user?.role === 'member' ? <Profile /> : <Navigate to={user ? dashboardPath : '/login'} replace />}
+            />
+            <Route
+              path="/register"
+              element={user ? <Navigate to={dashboardPath} replace /> : <Register />}
+            />
+            <Route
+              path="/login"
+              element={user ? <Navigate to={dashboardPath} replace /> : <Login setUser={setUser} />}
+            />
+            <Route
+              path="/admin"
+              element={user?.role === 'admin'
+                ? <AdminDashboard key={user.id} user={user} />
+                : <Navigate to={user ? '/admin' : '/login'} replace />}
+            />
+            <Route
+              path="/dashboard"
+              element={user?.role === 'member'
+                ? <MemberDashboard key={user.id} user={user} />
+                : <Navigate to={user ? '/admin' : '/login'} replace />}
+            />
+            <Route
+              path="/clubs"
+              element={user?.role === 'member'
+                ? <Clubs key={user.id} />
+                : <Navigate to={user ? dashboardPath : '/login'} replace />}
+            />
+            <Route
+              path="/clubs/:clubId"
+              element={user?.role === 'member'
+                ? <ClubBoard key={user.id} />
+                : <Navigate to={user ? dashboardPath : '/login'} replace />}
+            />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        )}
+      </main>
     </div>
   );
 }

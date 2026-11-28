@@ -9,8 +9,15 @@ const {
   deletePhoto,
 } = require('../services/profile-photo-storage');
 
-module.exports = function createProfilePhotoRoutes(pool) {
+module.exports = function createProfilePhotoRoutes(pool, owner = 'profile') {
   const router = express.Router();
+
+  const club = owner === 'club';
+  const parentTable = club ? 'clubs' : 'profiles';
+  const managerColumn = club ? 'manager_user_id' : 'user_id';
+  const photoTable = club ? 'club_photos' : 'profile_photos';
+  const parentColumn = club ? 'club_id' : 'profile_id';
+  const photoBase = club ? '/api/clubs/images' : '/api/photos';
 
   const upload = multer({
     storage: multer.memoryStorage(),
@@ -50,7 +57,7 @@ module.exports = function createProfilePhotoRoutes(pool) {
 
     try {
       const [profiles] = await pool.execute(
-        'SELECT id FROM profiles WHERE id = ? AND user_id = ?',
+        `SELECT id FROM ${parentTable} WHERE id = ? AND ${managerColumn} = ?`,
         [profileId, req.session.userId],
       );
 
@@ -68,8 +75,8 @@ module.exports = function createProfilePhotoRoutes(pool) {
     try {
       const [photos] = await pool.execute(
         `SELECT CAST(id AS CHAR) AS id, position
-         FROM profile_photos
-         WHERE profile_id = ?
+         FROM ${photoTable}
+         WHERE ${parentColumn} = ?
          ORDER BY position`,
         [req.params.profileId],
       );
@@ -77,7 +84,7 @@ module.exports = function createProfilePhotoRoutes(pool) {
       res.json({
         photos: photos.map((photo) => ({
           ...photo,
-          url: `/api/photos/${photo.id}`,
+          url: `${photoBase}/${photo.id}`,
         })),
       });
     } catch (error) {
@@ -104,8 +111,8 @@ module.exports = function createProfilePhotoRoutes(pool) {
         await connection.beginTransaction();
 
         const [profiles] = await connection.execute(
-          `SELECT id FROM profiles
-           WHERE id = ? AND user_id = ?
+          `SELECT id FROM ${parentTable}
+           WHERE id = ? AND ${managerColumn} = ?
            FOR UPDATE`,
           [req.params.profileId, req.session.userId],
         );
@@ -116,8 +123,8 @@ module.exports = function createProfilePhotoRoutes(pool) {
         }
 
         const [existing] = await connection.execute(
-          `SELECT position FROM profile_photos
-           WHERE profile_id = ?
+          `SELECT position FROM ${photoTable}
+           WHERE ${parentColumn} = ?
            FOR UPDATE`,
           [req.params.profileId],
         );
@@ -134,22 +141,22 @@ module.exports = function createProfilePhotoRoutes(pool) {
         if (position === undefined) {
           await connection.rollback();
           return res.status(409).json({
-            error: 'This profile already has nine photos.',
+            error: 'The gallery already has nine photos.',
           });
         }
 
         storageKey = await savePhoto(req.file.buffer);
 
         await connection.execute(
-          `INSERT INTO profile_photos
-             (profile_id, storage_key, position)
+          `INSERT INTO ${photoTable}
+             (${parentColumn}, storage_key, position)
            VALUES (?, ?, ?)`,
           [req.params.profileId, storageKey, position],
         );
 
         const [photos] = await connection.execute(
           `SELECT CAST(id AS CHAR) AS id, position
-           FROM profile_photos
+           FROM ${photoTable}
            WHERE storage_key = ?`,
           [storageKey],
         );
@@ -162,7 +169,7 @@ module.exports = function createProfilePhotoRoutes(pool) {
         return res.status(201).json({
           photo: {
             ...photo,
-            url: `/api/photos/${photo.id}`,
+            url: `${photoBase}/${photo.id}`,
           },
         });
       } catch (error) {
@@ -210,8 +217,8 @@ module.exports = function createProfilePhotoRoutes(pool) {
             await connection.beginTransaction();
 
             const [profiles] = await connection.execute(
-            `SELECT id FROM profiles
-            WHERE id = ? AND user_id = ?
+            `SELECT id FROM ${parentTable}
+            WHERE id = ? AND ${managerColumn} = ?
             FOR UPDATE`,
             [profileId, req.session.userId],
             );
@@ -225,8 +232,8 @@ module.exports = function createProfilePhotoRoutes(pool) {
 
             const [photos] = await connection.execute(
             `SELECT storage_key AS storageKey
-            FROM profile_photos
-            WHERE id = ? AND profile_id = ?
+            FROM ${photoTable}
+            WHERE id = ? AND ${parentColumn} = ?
             FOR UPDATE`,
             [photoId, profileId],
             );
@@ -239,7 +246,7 @@ module.exports = function createProfilePhotoRoutes(pool) {
             }
 
             await connection.execute(
-            'DELETE FROM profile_photos WHERE id = ? AND profile_id = ?',
+            `DELETE FROM ${photoTable} WHERE id = ? AND ${parentColumn} = ?`,
             [photoId, profileId],
             );
 

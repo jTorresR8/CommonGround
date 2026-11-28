@@ -33,7 +33,21 @@ function buildCatalog(interests, relationships) {
 
 async function loadMatchingCatalog(db) {
   const [interests] = await db.query(
-    'SELECT id, slug, name, kind FROM interests',
+    `SELECT
+      i.id,
+      i.slug,
+      i.name,
+      i.kind,
+      COALESCE(b.image_url, m.poster_url, a.image_url) AS imageUrl,
+      b.authors_json AS authorsJson,
+      b.first_publish_year AS firstPublishYear,
+      DATE_FORMAT(m.release_date, '%Y-%m-%d') AS releaseDate
+    FROM interests i
+    LEFT JOIN artist_metadata a ON a.interest_id = i.id
+    LEFT JOIN book_metadata b
+      ON b.interest_id = i.id
+    LEFT JOIN movie_metadata m
+      ON m.interest_id = i.id`,
   );
   const [relationships] = await db.query(
     'SELECT parent_id, child_id FROM interest_relationships',
@@ -42,6 +56,25 @@ async function loadMatchingCatalog(db) {
   return {
     compare: createMatcher(catalog),
     names: new Map(catalog.map((row) => [row.slug, row.name])),
+    interestDetails: new Map(
+      interests.map((row) => [
+        row.slug,
+        {
+          id: String(row.id),
+          slug: row.slug,
+          name: row.name,
+          kind: row.kind,
+          imageUrl: row.imageUrl ?? null,
+          releaseDate: row.releaseDate ?? null,
+          authors: row.authorsJson
+            ? JSON.parse(row.authorsJson)
+            : [],
+          firstPublishYear: row.firstPublishYear == null
+            ? null
+            : Number(row.firstPublishYear),
+        },
+      ]),
+    ),
   };
 }
 
@@ -59,8 +92,10 @@ async function loadMatchingProfiles(db, ids) {
        p.user_id,
        COALESCE(d.display_name, p.display_name) AS display_name,
               p.mode,
-       p.is_active,
+      p.is_active,
        p.bio,
+       u.is_demo,
+       TIMESTAMPDIFF(YEAR, d.birth_date, CURDATE()) AS age,
        (
          SELECT CAST(photo.id AS CHAR)
          FROM profile_photos photo
@@ -69,6 +104,7 @@ async function loadMatchingProfiles(db, ids) {
          LIMIT 1
        ) AS main_photo_id
      FROM profiles p
+     JOIN users u ON u.id = p.user_id
      LEFT JOIN user_details d ON d.user_id = p.user_id
      WHERE p.id IN (${placeholders})`,
     uniqueIds,
@@ -80,11 +116,38 @@ async function loadMatchingProfiles(db, ids) {
     uniqueIds,
   );
   const result = new Map(
-    profiles.map((row) => [String(row.id), { ...row, selectedSlugs: [] }]),
-  );
-  for (const row of selections)
-    result.get(String(row.profile_id)).selectedSlugs.push(row.slug);
-  return result;
-}
+      profiles.map((row) => [
+        String(row.id),
+        { ...row, selectedSlugs: [], courseIds: [] },
+      ]),
+    );
+
+    for (const row of selections) {
+      result.get(String(row.profile_id)).selectedSlugs.push(row.slug);
+    }
+
+    const studyProfileIds = profiles
+      .filter((profile) => profile.mode === 'study_buddy')
+      .map((profile) => String(profile.id));
+
+    if (studyProfileIds.length > 0) {
+      const coursePlaceholders = studyProfileIds.map(() => '?').join(',');
+
+      const [courses] = await db.execute(
+        `SELECT
+          CAST(profile_id AS CHAR) AS profileId,
+          CAST(course_id AS CHAR) AS courseId
+        FROM profile_courses
+        WHERE profile_id IN (${coursePlaceholders})`,
+        studyProfileIds,
+      );
+
+      for (const course of courses) {
+        result.get(course.profileId).courseIds.push(course.courseId);
+      }
+    }
+
+    return result;
+  }
 
 module.exports = { buildCatalog, loadMatchingCatalog, loadMatchingProfiles };

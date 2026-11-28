@@ -37,6 +37,22 @@ async function main() {
     throw new Error('Missing OPEN_LIBRARY_USER_AGENT in server/.env.');
   }
 
+  const [existingBooks] = await db.execute(
+    `SELECT CAST(i.id AS CHAR) AS id
+     FROM interest_sources s
+     JOIN interests i ON i.id = s.interest_id
+     WHERE s.source_name = 'openlibrary'
+       AND s.entity_type = 'work'
+       AND s.external_id = ?
+       AND i.kind = 'book'
+     LIMIT 1`,
+    [externalId],
+  );
+
+  if (existingBooks.length) {
+    return existingBooks[0].id;
+  }
+
   const response = await fetch(
     `https://openlibrary.org/works/${externalId}.json`,
     {

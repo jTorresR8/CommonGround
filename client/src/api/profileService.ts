@@ -5,11 +5,12 @@ export type ProfileMode =
   | 'organizations';
 
 export interface UserProfile {
+  bio?: string | null;
   id: string;
   mode: ProfileMode;
   displayName: string;
+  isActive: boolean;
 }
-
 async function request(path: string, options: RequestInit = {}) {
   let response: Response;
 
@@ -44,7 +45,23 @@ async function request(path: string, options: RequestInit = {}) {
 
 export async function getProfiles(): Promise<UserProfile[]> {
   const data = await request('/api/profiles');
-  return data.profiles;
+  return data.profiles.map(
+    (profile: Omit<UserProfile, 'isActive'> & {
+      isActive: boolean | number;
+    }) => ({
+      ...profile,
+      isActive: Boolean(profile.isActive),
+    }),
+  );
+}
+
+export async function saveProfileBio(profileId: string, bio: string): Promise<void> {
+  const { csrfToken } = await request('/api/auth/csrf');
+  await request(`/api/profiles/${encodeURIComponent(profileId)}/bio`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
+    body: JSON.stringify({ bio }),
+  });
 }
 
 export async function createProfile(
@@ -67,7 +84,25 @@ export async function createProfile(
     }),
   });
 
-  return data.profile;
+  return {
+    ...data.profile,
+    isActive: true,
+  };
+}
+
+export async function deleteProfile(profileId: string): Promise<void> {
+  const { csrfToken } = await request('/api/auth/csrf');
+
+  if (typeof csrfToken !== 'string') {
+    throw new Error('Unable to prepare the request. Please try again.');
+  }
+
+  await request(`/api/profiles/${encodeURIComponent(profileId)}`, {
+    method: 'DELETE',
+    headers: {
+      'X-CSRF-Token': csrfToken,
+    },
+  });
 }
 
 export interface SavedInterest {
@@ -133,6 +168,31 @@ export async function removeProfileInterest(
   );
 }
 
+export async function addProfileArtist(
+  profileId: string,
+  externalId: string,
+): Promise<SavedInterest> {
+  const { csrfToken } = await request('/api/auth/csrf');
+
+  if (typeof csrfToken !== 'string') {
+    throw new Error('Unable to prepare the request. Please try again.');
+  }
+
+  const data = await request(
+    `/api/profiles/${encodeURIComponent(profileId)}/interests/artist`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': csrfToken,
+      },
+      body: JSON.stringify({ externalId }),
+    },
+  );
+
+  return data.interest;
+}
+
 export async function addProfileMovie(
   profileId: string,
   externalId: string,
@@ -189,7 +249,12 @@ export interface AccountDetails {
   email: string;
   displayName: string | null;
   phoneNumber: string | null;
+  profileEmail: string | null;
+  age: number | null;
+  birthDate: string | null;
   gender: Gender | null;
+  smokes: boolean | null;
+  drinks: boolean | null;
 }
 
 export async function getAccountDetails(): Promise<AccountDetails> {
@@ -201,6 +266,10 @@ export interface SaveAccountDetailsInput {
   gender: Gender;
   displayName?: string;
   phoneNumber?: string;
+  profileEmail?: string;
+  birthDate?: string | null;
+  smokes?: boolean | null;
+  drinks?: boolean | null;
 }
 
 export async function saveAccountDetails(
@@ -228,7 +297,21 @@ export async function saveAccountDetails(
   return data.details;
 }
 
+export interface DiscoveryInterest {
+  id: string;
+  slug: string;
+  name: string;
+  kind: string;
+  isShared: boolean;
+  imageUrl: string | null;
+  authors: string[];
+  firstPublishYear: number | null;
+  releaseDate: string | null;
+}
+
 export interface DiscoveryCandidate {
+  isDemo: boolean;
+  age: number | null;
   profileId: string;
   displayName: string;
   score: number;
@@ -239,6 +322,39 @@ export interface DiscoveryCandidate {
   sharedInterests: string[];
   bio: string;
   photoUrl: string | null;
+  photoUrls: string[];
+  interests: DiscoveryInterest[];
+}
+
+export interface ProfilePhoto {
+  id: string;
+  position: number;
+  url: string;
+}
+
+export async function getProfilePhotos(profileId: string, scope: 'profiles' | 'club-media' = 'profiles'): Promise<ProfilePhoto[]> {
+  const data = await request(`/api/${scope}/${encodeURIComponent(profileId)}/photos`);
+  return data.photos;
+}
+
+export async function uploadProfilePhoto(profileId: string, file: File, scope: 'profiles' | 'club-media' = 'profiles'): Promise<ProfilePhoto> {
+  const { csrfToken } = await request('/api/auth/csrf');
+  const form = new FormData();
+  form.append('photo', file);
+  const data = await request(`/api/${scope}/${encodeURIComponent(profileId)}/photos`, {
+    method: 'POST',
+    headers: { 'X-CSRF-Token': csrfToken },
+    body: form,
+  });
+  return data.photo;
+}
+
+export async function deleteProfilePhoto(profileId: string, photoId: string, scope: 'profiles' | 'club-media' = 'profiles'): Promise<void> {
+  const { csrfToken } = await request('/api/auth/csrf');
+  await request(`/api/${scope}/${encodeURIComponent(profileId)}/photos/${encodeURIComponent(photoId)}`, {
+    method: 'DELETE',
+    headers: { 'X-CSRF-Token': csrfToken },
+  });
 }
 
 export interface DiscoveryResponse {
@@ -286,7 +402,87 @@ export async function saveProfileDecision(
   );
 }
 
+export async function reportProfile(
+  profileId: string,
+  reason: string,
+  comment: string,
+): Promise<void> {
+  const { csrfToken } = await request('/api/auth/csrf');
+  if (typeof csrfToken !== 'string') throw new Error('Unable to prepare the request. Please try again.');
+  await request(`/api/profiles/${encodeURIComponent(profileId)}/report`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
+    body: JSON.stringify({ reason, comment }),
+  });
+}
+
+export interface AdminAccount {
+  userId: string;
+  email: string;
+  profileId: string | null;
+  mode: ProfileMode | null;
+  displayName: string | null;
+}
+
+export interface AdminReport {
+  id: string;
+  profileId: string;
+  mode: ProfileMode;
+  displayName: string;
+  reporterEmail: string;
+  reason: string;
+  comment: string | null;
+  createdAt: string;
+}
+
+export interface AdminProfile {
+  profileId: string;
+  mode: ProfileMode;
+  displayName: string;
+  gender: string | null;
+  age: number | null;
+  bio: string | null;
+  email: string;
+  interests: string[];
+}
+
+async function adminMutation(path: string, method: 'DELETE') {
+  const { csrfToken } = await request('/api/auth/csrf');
+  if (typeof csrfToken !== 'string') throw new Error('Unable to prepare the request. Please try again.');
+  await request(path, { method, headers: { 'X-CSRF-Token': csrfToken } });
+}
+
+export async function getAdminAccounts(): Promise<AdminAccount[]> {
+  const data = await request('/api/admin/accounts');
+  return data.accounts;
+}
+
+export async function getAdminReports(): Promise<AdminReport[]> {
+  const data = await request('/api/admin/reports');
+  return data.reports;
+}
+
+export async function getAdminProfile(profileId: string): Promise<AdminProfile> {
+  const data = await request(`/api/admin/profiles/${encodeURIComponent(profileId)}`);
+  return data.profile;
+}
+
+export async function deleteAdminProfile(profileId: string): Promise<void> {
+  await adminMutation(`/api/admin/profiles/${encodeURIComponent(profileId)}`, 'DELETE');
+}
+
+export async function dismissAdminReport(reportId: string): Promise<void> {
+  await adminMutation(`/api/admin/reports/${encodeURIComponent(reportId)}`, 'DELETE');
+}
+
 export interface ProfileMatch {
+  isDemo: boolean;
+  photoUrl: string | null;
+  photoUrls: string[];
+  interests: DiscoveryInterest[];
+  score: number;
+  age: number | null;
+  bio: string | null;
   matchId: string;
   profileId: string;
   displayName: string;
@@ -414,52 +610,146 @@ export async function blockMatchedUser(matchId: string): Promise<void> {
   );
 }
 
-export interface ProfilePhoto {
-  id: string;
-  position: number;
-  url: string;
+
+export type LifestylePreference = 'any' | 'yes' | 'no';
+export type GenderPreference = 'men' | 'women' | 'everyone';
+
+export interface ProfilePreferences {
+  smokingPreference: LifestylePreference;
+  drinkingPreference: LifestylePreference;
+  genderPreference: GenderPreference;
+  minAge: number | null;
+  maxAge: number | null;
+  maxDistanceMiles: number | null;
 }
 
-export async function getProfilePhotos(
+export async function getProfilePreferences(
   profileId: string,
-): Promise<ProfilePhoto[]> {
+): Promise<ProfilePreferences> {
   const data = await request(
-    `/api/profiles/${encodeURIComponent(profileId)}/photos`,
+    `/api/profiles/${encodeURIComponent(profileId)}/preferences`,
   );
 
-  return data.photos;
+  return data.preferences;
 }
 
-export async function uploadProfilePhoto(
+export async function saveProfilePreferences(
   profileId: string,
-  file: File,
-): Promise<ProfilePhoto> {
+  preferences: Partial<ProfilePreferences>,
+): Promise<ProfilePreferences> {
   const { csrfToken } = await request('/api/auth/csrf');
 
   if (typeof csrfToken !== 'string') {
     throw new Error('Unable to prepare the request. Please try again.');
   }
 
-  const form = new FormData();
-  form.append('photo', file);
-
   const data = await request(
-    `/api/profiles/${encodeURIComponent(profileId)}/photos`,
+    `/api/profiles/${encodeURIComponent(profileId)}/preferences`,
     {
-      method: 'POST',
+      method: 'PUT',
       headers: {
+        'Content-Type': 'application/json',
         'X-CSRF-Token': csrfToken,
       },
-      body: form,
+      body: JSON.stringify(preferences),
     },
   );
 
-  return data.photo;
+  return data.preferences;
 }
 
-export async function deleteProfilePhoto(
+export async function saveAccountLocation(
+  latitude: number,
+  longitude: number,
+): Promise<void> {
+  const { csrfToken } = await request('/api/auth/csrf');
+
+  if (typeof csrfToken !== 'string') {
+    throw new Error('Unable to prepare the request. Please try again.');
+  }
+
+  await request('/api/profiles/location', {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRF-Token': csrfToken,
+    },
+    body: JSON.stringify({ latitude, longitude }),
+  });
+}
+
+export async function setProfileActive(
   profileId: string,
-  photoId: string,
+  isActive: boolean,
+): Promise<boolean> {
+  const { csrfToken } = await request('/api/auth/csrf');
+
+  if (typeof csrfToken !== 'string') {
+    throw new Error('Unable to prepare the request. Please try again.');
+  }
+
+  const data = await request(
+    `/api/profiles/${encodeURIComponent(profileId)}/status`,
+    {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': csrfToken,
+      },
+      body: JSON.stringify({ isActive }),
+    },
+  );
+
+  return data.isActive;
+}
+
+export interface SavedCourse {
+  id: string;
+  institutionCode: string;
+  courseCode: string;
+  title: string;
+  credits: string;
+  catalogYear: string;
+}
+
+export async function getProfileCourses(
+  profileId: string,
+): Promise<SavedCourse[]> {
+  const data = await request(
+    `/api/profiles/${encodeURIComponent(profileId)}/courses`,
+  );
+
+  return data.courses;
+}
+
+export async function addProfileCourse(
+  profileId: string,
+  courseId: string,
+): Promise<SavedCourse> {
+  const { csrfToken } = await request('/api/auth/csrf');
+
+  if (typeof csrfToken !== 'string') {
+    throw new Error('Unable to prepare the request. Please try again.');
+  }
+
+  const data = await request(
+    `/api/profiles/${encodeURIComponent(profileId)}/courses`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': csrfToken,
+      },
+      body: JSON.stringify({ courseId }),
+    },
+  );
+
+  return data.course;
+}
+
+export async function removeProfileCourse(
+  profileId: string,
+  courseId: string,
 ): Promise<void> {
   const { csrfToken } = await request('/api/auth/csrf');
 
@@ -468,8 +758,7 @@ export async function deleteProfilePhoto(
   }
 
   await request(
-    `/api/profiles/${encodeURIComponent(profileId)}/photos/` +
-      encodeURIComponent(photoId),
+    `/api/profiles/${encodeURIComponent(profileId)}/courses/${encodeURIComponent(courseId)}`,
     {
       method: 'DELETE',
       headers: {

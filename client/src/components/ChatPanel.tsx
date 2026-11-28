@@ -6,10 +6,10 @@ import {
 } from '../api/profileService';
 
 interface ChatPanelProps {
-    matchId: string;
-    name: string;
-    liveRefresh: number;
-onMessageSent: () => void;
+  matchId: string;
+  name: string;
+  liveRefresh: number;
+  onMessageSent: () => void;
 }
 
 interface HistoryState {
@@ -19,7 +19,12 @@ interface HistoryState {
   error?: string;
 }
 
-export default function ChatPanel({ matchId, name, onMessageSent, liveRefresh,}: ChatPanelProps) {
+export default function ChatPanel({
+  matchId,
+  name,
+  onMessageSent,
+  liveRefresh,
+}: ChatPanelProps) {
   const [history, setHistory] = useState<HistoryState | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [draft, setDraft] = useState('');
@@ -39,6 +44,7 @@ export default function ChatPanel({ matchId, name, onMessageSent, liveRefresh,}:
 
     async function loadHistory() {
       try {
+
         const messages: ChatMessage[] = [];
         let after = '0';
         let myProfileId = '';
@@ -103,7 +109,7 @@ export default function ChatPanel({ matchId, name, onMessageSent, liveRefresh,}:
     return () => {
       cancelled = true;
     };
-  }, [matchId, refresh, liveRefresh]);
+  }, [matchId, name, refresh, liveRefresh]);
 
   async function handleSend(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -168,52 +174,43 @@ export default function ChatPanel({ matchId, name, onMessageSent, liveRefresh,}:
   }
 
   return (
-    <section aria-label={`Conversation with ${name}`}>
-      <h3>{name}</h3>
+    <section className="dashboard-chat" aria-label={`Conversation with ${name}`}>
+      <div className="dashboard-chat-heading">
+        <div>
+          <p className="profile-eyebrow">Conversation</p>
+          <h3>{name}</h3>
+        </div>
 
       <button
+        className="dashboard-action-button"
         type="button"
         disabled={sending || loading}
         onClick={() => setRefresh((current) => current + 1)}
       >
         Refresh messages
       </button>
+      </div>
 
       {loading ? (
         <p role="status">Loading messages…</p>
       ) : history?.error ? (
         <p role="alert">{history.error}</p>
       ) : (
-        <div
-          style={{
-            maxHeight: '360px',
-            overflowY: 'auto',
-            padding: '12px 0',
-          }}
-        >
+        <div className="dashboard-chat-history">
           {history?.messages.length ? (
             history.messages.map((message) => (
               <div
                 key={message.id}
-                style={{
-                  padding: '10px 14px',
-                  margin: '8px 0',
-                  borderRadius: '12px',
-                  backgroundColor:
-                    message.senderProfileId === history.myProfileId
-                      ? '#e9e3ff'
-                      : '#eee',
-                  color: '#18202b',
-                  whiteSpace: 'pre-wrap',
-                  overflowWrap: 'anywhere',
-                }}
+                className={`dashboard-chat-message ${
+                  message.senderProfileId === history.myProfileId ? 'mine' : ''
+                }`}
               >
                 <strong>
                   {message.senderProfileId === history.myProfileId
                     ? 'You'
                     : name}
                 </strong>
-                <p style={{ margin: '6px 0 0' }}>{message.body}</p>
+                <p>{message.body}</p>
               </div>
             ))
           ) : (
@@ -222,7 +219,7 @@ export default function ChatPanel({ matchId, name, onMessageSent, liveRefresh,}:
         </div>
       )}
 
-      <form onSubmit={handleSend}>
+      <form className="dashboard-chat-form" onSubmit={handleSend}>
         <label htmlFor="chat-message">Message</label>
         <textarea
           id="chat-message"
@@ -231,13 +228,6 @@ export default function ChatPanel({ matchId, name, onMessageSent, liveRefresh,}:
           disabled={sending || loading || Boolean(history?.error)}
           maxLength={2000}
           rows={3}
-          style={{
-            display: 'block',
-            width: '100%',
-            boxSizing: 'border-box',
-            padding: '10px',
-            margin: '8px 0',
-          }}
         />
 
         <button

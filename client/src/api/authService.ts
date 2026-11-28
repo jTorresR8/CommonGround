@@ -72,6 +72,12 @@ export async function login(email: string, password: string): Promise<User> {
   return data.user as User;
 }
 
+export async function adminLogin(email: string, password: string): Promise<User> {
+  const response = await postWithCrsf('/admin-login', { email: email.trim(), password });
+  const data = await response.json();
+  return data.user as User;
+}
+
 export async function register(
 email: string, password: string): Promise<void> {
   await postWithCrsf('/register', { email: email.trim(), password });

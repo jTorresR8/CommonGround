@@ -1,0 +1,5 @@
+CREATE TABLE IF NOT EXISTS artist_metadata (
+  interest_id BIGINT UNSIGNED PRIMARY KEY,
+  image_url VARCHAR(2048) NOT NULL,
+  FOREIGN KEY (interest_id) REFERENCES interests(id) ON DELETE CASCADE
+) ENGINE=InnoDB;

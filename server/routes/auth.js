@@ -6,6 +6,9 @@ const {
   validateRegistration,
 } = require('../services/registration-input');
 
+const ADMIN_EMAIL = 'admincg@gmail.com';
+const ADMIN_PASSWORD = 'password';
+
 module.exports = function createAuthRoutes(pool) {
   const router = express.Router();
 
@@ -133,6 +136,7 @@ dummyHashPromise.catch(() => {
     return res.status(400).json({
       error: 'Provide an email and password.',
     });
+
   }
 
   try {
@@ -155,6 +159,7 @@ dummyHashPromise.catch(() => {
       return res.status(401).json({
         error: 'Invalid email or password.',
       });
+
     }
 
     // Replace the anonymous session to prevent session fixation.
@@ -188,7 +193,44 @@ dummyHashPromise.catch(() => {
   }
 });
 
+  router.post('/admin-login', loginLimiter, requireCsrf, async (req, res, next) => {
+    const { email, password } = req.body || {};
+
+    if (
+      typeof email !== 'string' ||
+      typeof password !== 'string' ||
+      email.trim().toLowerCase() !== ADMIN_EMAIL ||
+      password !== ADMIN_PASSWORD
+    ) {
+      return res.status(401).json({ error: 'Invalid administrator credentials.' });
+    }
+
+    try {
+      await new Promise((resolve, reject) => {
+        req.session.regenerate((error) => (error ? reject(error) : resolve()));
+      });
+      req.session.isAdmin = true;
+      req.session.adminEmail = ADMIN_EMAIL;
+      req.session.csrfToken = randomBytes(32).toString('hex');
+      await new Promise((resolve, reject) => {
+        req.session.save((error) => (error ? reject(error) : resolve()));
+      });
+      res.json({
+        user: { id: 'admin', email: req.session.adminEmail, role: 'admin' },
+        csrfToken: req.session.csrfToken,
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
 router.get('/me', async (req, res, next) => {
+  if (req.session.isAdmin) {
+    return res.json({
+      user: { id: 'admin', email: req.session.adminEmail, role: 'admin' },
+    });
+  }
+
   if (!req.session.userId) {
     return res.status(401).json({ error: 'Please sign in.' });
   }

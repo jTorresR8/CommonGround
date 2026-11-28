@@ -1,12 +1,12 @@
 :root {
-  --bg: #f5f7fb;
-  --panel: #ffffff;
-  --panel-strong: #edf2ff;
-  --text: #1f2937;
+  --bg: #eef2f8;
+  --panel: rgba(255, 255, 255, 0.78);
+  --panel-strong: #e7edfa;
+  --text: #24324a;
   --text-strong: #0f172a;
-  --text-muted: #4b5563;
-  --border: #dfe7f3;
-  --accent: #7c5cff;
+  --text-muted: #46546b;
+  --border: #c6d1e4;
+  --accent: #6246d8;
   --on-accent: #ffffff;
   --shadow-soft: 0 12px 24px rgba(15, 23, 42, 0.08);
 
