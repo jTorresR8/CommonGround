@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node scripts/test-matching-v2.js && node scripts/test-eligibility.js && node scripts/test-discovery.js && node scripts/test-catalog-routes.js",
+    "test": "node scripts/test-matching-v2.js && node scripts/test-eligibility.js && node scripts/test-discovery.js && node scripts/test-catalog-routes.js && node scripts/test-social-connections.js",
     "dev": "nodemon index.js",
     "start": "node index.js"
 
