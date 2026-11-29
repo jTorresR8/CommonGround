@@ -1,9 +1,25 @@
 const express = require('express');
-const { randomBytes } = require('node:crypto');
+const { createHash, randomBytes } = require('node:crypto');
 const requireAuth = require('../middleware/requireAuth');
 const requireCsrf = require('../middleware/requireCsrf');
 
 const providers = {
+  github: {
+    authorize: 'https://github.com/login/oauth/authorize',
+    token: 'https://github.com/login/oauth/access_token',
+    profile: 'https://api.github.com/user',
+    scope: 'read:user',
+    idField: 'id',
+    nameField: 'login',
+  },
+  discord: {
+    authorize: 'https://discord.com/oauth2/authorize',
+    token: 'https://discord.com/api/oauth2/token',
+    profile: 'https://discord.com/api/v10/users/@me',
+    scope: 'identify',
+    idField: 'id',
+    nameField: 'username',
+  },
   linkedin: {
     authorize: 'https://www.linkedin.com/oauth/v2/authorization',
     token: 'https://www.linkedin.com/oauth/v2/accessToken',
@@ -83,7 +99,9 @@ module.exports = function createSocialConnectionRoutes(db, providerFetch = fetch
     }
 
     const state = randomBytes(32).toString('hex');
+    const codeVerifier = provider === 'github' ? randomBytes(32).toString('base64url') : null;
     req.session.socialConnection = {
+      codeVerifier,
       provider,
       state,
       expiresAt: Date.now() + 10 * 60 * 1000,
@@ -98,6 +116,11 @@ module.exports = function createSocialConnectionRoutes(db, providerFetch = fetch
       scope: config.scope,
       state,
     }).toString();
+    if (codeVerifier) {
+      const challenge = createHash('sha256').update(codeVerifier).digest('base64url');
+      url.searchParams.set('code_challenge', challenge);
+      url.searchParams.set('code_challenge_method', 'S256');
+    }
     res.json({ authorizationUrl: url.toString() });
   });
 
@@ -130,6 +153,7 @@ module.exports = function createSocialConnectionRoutes(db, providerFetch = fetch
         client_secret: config.clientSecret,
         redirect_uri: config.redirectUri,
       };
+      if (flow.codeVerifier) fields.code_verifier = flow.codeVerifier;
       let body = new URLSearchParams(fields);
       if (provider === 'instagram') {
         body = new FormData();
@@ -138,6 +162,7 @@ module.exports = function createSocialConnectionRoutes(db, providerFetch = fetch
 
       const tokenResponse = await providerFetch(config.token, {
         method: 'POST',
+        headers: { Accept: 'application/json' },
         body,
         redirect: 'error',
         signal: AbortSignal.timeout(10000),
@@ -154,7 +179,11 @@ module.exports = function createSocialConnectionRoutes(db, providerFetch = fetch
       });
       if (!profileResponse.ok) return returnToProfile('failed');
       const profile = await profileResponse.json();
-      const accountId = profile[config.idField];
+      let accountId = profile[config.idField];
+      // GitHub returns a number. Discord IDs are strings and may exceed JS integer precision.
+      if (provider === 'github' && Number.isSafeInteger(accountId) && accountId > 0) {
+        accountId = String(accountId);
+      }
       if (typeof accountId !== 'string' || !accountId || accountId.length > 255) {
         return returnToProfile('failed');
       }

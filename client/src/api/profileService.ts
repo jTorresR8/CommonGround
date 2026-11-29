@@ -767,7 +767,7 @@ export async function removeProfileCourse(
     },
   );
 }
-export type SocialProvider = 'instagram' | 'linkedin';
+export type SocialProvider = 'instagram' | 'linkedin' | 'github' | 'discord';
 
 export interface SocialConnections {
   connections: { provider: SocialProvider; displayName: string | null }[];

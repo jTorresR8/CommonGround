@@ -1,10 +1,11 @@
 const assert = require('node:assert/strict');
 const express = require('express');
 const { once } = require('node:events');
+const { createHash } = require('node:crypto');
 const createSocialConnectionRoutes = require('../routes/social-connections');
 
 async function main() {
-  for (const provider of ['LINKEDIN', 'INSTAGRAM']) {
+  for (const provider of ['LINKEDIN', 'INSTAGRAM', 'GITHUB', 'DISCORD']) {
     process.env[provider + '_CLIENT_ID'] = 'test-client';
     process.env[provider + '_CLIENT_SECRET'] = 'test-secret';
     process.env[provider + '_REDIRECT_URI'] =
@@ -19,6 +20,7 @@ async function main() {
   };
   const rows = [];
   let providerCalls = 0;
+  let githubChallenge;
   const db = {
     async execute(sql, params) {
       if (sql.startsWith('SELECT')) {
@@ -44,9 +46,20 @@ async function main() {
     providerCalls++;
     if (options.method === 'POST') {
       assert.equal(options.body.get('code'), 'sample-code');
+      if (url === 'https://github.com/login/oauth/access_token') {
+        assert.equal(options.headers.Accept, 'application/json');
+        const verifier = options.body.get('code_verifier');
+        assert.equal(createHash('sha256').update(verifier).digest('base64url'), githubChallenge);
+      }
       return Response.json({ access_token: 'test-token' });
     }
     assert.equal(options.headers.Authorization, 'Bearer test-token');
+    if (url === 'https://api.github.com/user') {
+      return Response.json({ id: 12345, login: 'test-coder' });
+    }
+    if (url === 'https://discord.com/api/v10/users/@me') {
+      return Response.json({ id: '123456789012345678', username: 'test-discord' });
+    }
     if (url.includes('instagram.com')) {
       return Response.json({ user_id: '123456789012345678', username: 'test-creator' });
     }
@@ -77,6 +90,12 @@ async function main() {
       const url = new URL((await response.json()).authorizationUrl);
       assert.equal(url.searchParams.get('scope'), expectedScope);
       assert.ok(url.searchParams.get('state'));
+      if (provider === 'github') {
+        assert.equal(url.origin, 'https://github.com');
+        assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
+        githubChallenge = url.searchParams.get('code_challenge');
+        assert.ok(githubChallenge);
+      }
       return '/' + provider + '/callback?code=sample-code&state=' + url.searchParams.get('state');
     }
 
@@ -108,7 +127,21 @@ async function main() {
     assert.deepEqual((await (await request('/', 'first')).json()).connections, [
       { provider: 'instagram', displayName: 'test-creator' },
     ]);
-    console.log('Social connection checks passed: authorization, account ownership, replay, and unlinking.');
+    for (const [provider, scope, expectedId, displayName] of [
+      ['github', 'read:user', '12345', 'test-coder'],
+      ['discord', 'identify', '123456789012345678', 'test-discord'],
+    ]) {
+      const callback = await start(provider, 'first', scope);
+      const response = await request(callback, 'first');
+      assert.equal(response.status, 303);
+      assert.equal(new URL(response.headers.get('location')).searchParams.get('social'), 'connected');
+      assert.equal(rows.find(row => row.provider === provider).id, expectedId);
+      const { connections } = await (await request('/', 'first')).json();
+      assert.ok(connections.some(link => link.provider === provider && link.displayName === displayName));
+      assert.equal((await request('/' + provider, 'first', 'DELETE')).status, 204);
+    }
+
+    console.log('Social connection checks passed: LinkedIn, Instagram, GitHub, and Discord.');
   } finally {
     await new Promise(resolve => server.close(resolve));
   }

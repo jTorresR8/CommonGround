@@ -11,6 +11,8 @@ import {
 const providers = [
   { id: 'instagram', label: 'Instagram', icon: 'IG', detail: 'Business or creator account' },
   { id: 'linkedin', label: 'LinkedIn', icon: 'in', detail: 'LinkedIn account' },
+  { id: 'github', label: 'GitHub', icon: 'GH', detail: 'GitHub account' },
+  { id: 'discord', label: 'Discord', icon: 'DC', detail: 'Discord account' },
 ] as const;
 
 const messages: Record<string, string> = {
@@ -83,6 +85,10 @@ export default function ProfileSocialLinks() {
         {providers.map(({ id, label, icon, detail }) => {
           const link = data?.connections.find(connection => connection.provider === id);
           const available = data?.availableProviders.includes(id);
+          let status = data ? 'Unavailable' : '-';
+          if (available) status = 'Connect';
+          if (link) status = 'Disconnect';
+          if (busy === id) status = 'Working...';
           return (
             <button
               key={id}
@@ -97,7 +103,7 @@ export default function ProfileSocialLinks() {
                 <small>{link ? link.displayName || 'Connected' : detail}</small>
               </span>
               <span className="profile-social-status">
-                {busy === id ? 'Working...' : link ? 'Disconnect' : available ? 'Connect' : data ? 'Unavailable' : '—'}
+                {status}
               </span>
             </button>
           );
