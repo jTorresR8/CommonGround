@@ -160,3 +160,17 @@ assert.deepEqual(
     rankCandidates(viewer, [candidate], score(100), { today, offset: 1000 }).results,
     []
 );
+// Study Buddy results need a shared course even when interests match.
+const studyViewer = person(10, { mode: 'study_buddy', courseIds: ['101'] });
+const sameCourse = person(11, { mode: 'study_buddy', courseIds: ['101', '102'] });
+const otherCourse = person(12, { mode: 'study_buddy', courseIds: ['102'] });
+assert.throws(
+  () => rankCandidates({ ...studyViewer, courseIds: [] }, [sameCourse], score(100), { today }),
+  /Add at least one course/,
+);
+const studyResults = rankCandidates(studyViewer, [otherCourse, sameCourse], score(100), {
+  today,
+  overrides: ['running'],
+});
+assert.deepEqual(studyResults.results.map(result => result.profileId), ['11']);
+console.log('Study Buddy checks passed: a course is required and only classmates appear.');
