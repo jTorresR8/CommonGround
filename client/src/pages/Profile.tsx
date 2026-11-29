@@ -533,9 +533,10 @@ function Profile() {
             selectedProfileId={selectedProfile.id}
 
           />
-          <ProfileSocialLinks email={email} />
         </section>
       )}
+
+      <ProfileSocialLinks />
 
       {message && <p role="status">{message}</p>}
 

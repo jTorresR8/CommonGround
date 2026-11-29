@@ -767,3 +767,30 @@ export async function removeProfileCourse(
     },
   );
 }
+export type SocialProvider = 'instagram' | 'linkedin';
+
+export interface SocialConnections {
+  connections: { provider: SocialProvider; displayName: string | null }[];
+  availableProviders: SocialProvider[];
+}
+
+export async function getSocialConnections(): Promise<SocialConnections> {
+  return request('/api/social-connections');
+}
+
+export async function startSocialConnection(provider: SocialProvider): Promise<string> {
+  const { csrfToken } = await request('/api/auth/csrf');
+  const { authorizationUrl } = await request('/api/social-connections/' + provider + '/start', {
+    method: 'POST',
+    headers: { 'X-CSRF-Token': csrfToken },
+  });
+  return authorizationUrl;
+}
+
+export async function removeSocialConnection(provider: SocialProvider): Promise<void> {
+  const { csrfToken } = await request('/api/auth/csrf');
+  await request('/api/social-connections/' + provider, {
+    method: 'DELETE',
+    headers: { 'X-CSRF-Token': csrfToken },
+  });
+}
