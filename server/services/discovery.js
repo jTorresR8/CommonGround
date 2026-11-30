@@ -200,9 +200,25 @@ async function discoverProfiles(db, profileId, options = {}) {
     options,
   );
 
+  const results = await addProfileDetails(db, discovery.results, viewer, profiles, interestDetails);
+  if (results.length === 0) return { ...discovery, results };
+
+  const resultIds = results.map(result => result.profileId);
+  const placeholders = resultIds.map(() => '?').join(', ');
+  const [links] = await db.execute(
+    `SELECT CAST(p.id AS CHAR) AS profileId, sc.provider, sc.discovery_url AS url
+     FROM profiles p JOIN social_connections sc ON sc.user_id = p.user_id
+     WHERE p.id IN (${placeholders}) AND sc.discovery_url IS NOT NULL
+     ORDER BY sc.provider`,
+    resultIds,
+  );
   return {
     ...discovery,
-    results: await addProfileDetails(db, discovery.results, viewer, profiles, interestDetails),
+    results: results.map(result => ({
+      ...result,
+      socialLinks: links.filter(link => link.profileId === result.profileId)
+        .map(({ provider, url }) => ({ provider, url })),
+    })),
   };
 }
 

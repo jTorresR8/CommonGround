@@ -23,9 +23,19 @@ async function main() {
   let githubChallenge;
   const db = {
     async execute(sql, params) {
+      if (sql.startsWith('SELECT provider_account_id')) {
+        return [rows.filter(row => row.userId === params[0] && row.provider === params[1])
+          .map(row => ({ accountId: row.id, displayName: row.displayName }))];
+      }
+      if (sql.startsWith('UPDATE')) {
+        const [url, userId, provider, id] = params;
+        const row = rows.find(row => row.userId === userId && row.provider === provider && row.id === id);
+        if (row) row.discoveryUrl = url;
+        return [{ affectedRows: row ? 1 : 0 }];
+      }
       if (sql.startsWith('SELECT')) {
         return [rows.filter(row => row.userId === params[0]).map(
-          ({ provider, displayName }) => ({ provider, displayName }),
+          ({ provider, displayName, discoveryUrl }) => ({ provider, displayName, discoveryUrl }),
         )];
       }
       if (sql.startsWith('INSERT')) {
@@ -33,7 +43,7 @@ async function main() {
         if (rows.some(row => row.provider === provider && (row.userId === userId || row.id === id))) {
           throw Object.assign(new Error('Duplicate'), { code: 'ER_DUP_ENTRY' });
         }
-        rows.push({ userId, provider, id, displayName });
+        rows.push({ userId, provider, id, displayName, discoveryUrl: null });
         return [];
       }
       const [userId, provider] = params;
@@ -67,6 +77,7 @@ async function main() {
   }
 
   const app = express();
+  app.use(express.json());
   app.use((req, res, next) => {
     req.session = sessions[req.get('X-Test-User')];
     next();
@@ -77,11 +88,12 @@ async function main() {
   try {
     await once(server, 'listening');
     const base = 'http://127.0.0.1:' + server.address().port + '/api/social-connections';
-    function request(path, user, method = 'GET', includeCsrf = true) {
+    function request(path, user, method = 'GET', includeCsrf = true, data) {
       const headers = {};
       if (user) headers['X-Test-User'] = user;
       if (includeCsrf) headers['X-CSRF-Token'] = csrfToken;
-      return fetch(base + path, { method, headers, redirect: 'manual' });
+      if (data) headers['Content-Type'] = 'application/json';
+      return fetch(base + path, { method, headers, redirect: 'manual', body: JSON.stringify(data) });
     }
 
     async function start(provider, user, expectedScope) {
@@ -111,6 +123,19 @@ async function main() {
     assert.equal((await request(callback, 'first')).status, 403);
     assert.equal(providerCalls, 2);
 
+    const linkedInUrl = 'https://www.linkedin.com/in/test-member/';
+    const show = { show: true, profileUrl: linkedInUrl };
+    assert.equal(rows[0].discoveryUrl, null);
+    assert.equal((await request('/linkedin/discovery', 'first', 'PATCH', false, show)).status, 403);
+    assert.equal((await request('/linkedin/discovery', 'second', 'PATCH', true, show)).status, 404);
+    assert.equal((await request('/linkedin/discovery', 'first', 'PATCH', true, {
+      show: true, profileUrl: 'https://example.test/in/test-member/',
+    })).status, 400);
+    const shared = await request('/linkedin/discovery', 'first', 'PATCH', true, show);
+    assert.deepEqual(await shared.json(), { discoveryUrl: linkedInUrl });
+    const hidden = await request('/linkedin/discovery', 'first', 'PATCH', true, { show: false });
+    assert.deepEqual(await hidden.json(), { discoveryUrl: null });
+
     const duplicate = await start('linkedin', 'second', 'openid profile');
     const rejected = await request(duplicate, 'second');
     assert.equal(new URL(rejected.headers.get('location')).searchParams.get('social'), 'already-linked');
@@ -125,7 +150,7 @@ async function main() {
 
     assert.equal((await request('/linkedin', 'first', 'DELETE')).status, 204);
     assert.deepEqual((await (await request('/', 'first')).json()).connections, [
-      { provider: 'instagram', displayName: 'test-creator' },
+      { provider: 'instagram', displayName: 'test-creator', discoveryUrl: null },
     ]);
     for (const [provider, scope, expectedId, displayName] of [
       ['github', 'read:user', '12345', 'test-coder'],

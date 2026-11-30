@@ -310,6 +310,7 @@ export interface DiscoveryInterest {
 }
 
 export interface DiscoveryCandidate {
+  socialLinks?: DiscoverySocialLink[];
   isDemo: boolean;
   age: number | null;
   profileId: string;
@@ -476,6 +477,7 @@ export async function dismissAdminReport(reportId: string): Promise<void> {
 }
 
 export interface ProfileMatch {
+  socialLinks?: DiscoverySocialLink[];
   isDemo: boolean;
   photoUrl: string | null;
   photoUrls: string[];
@@ -769,8 +771,13 @@ export async function removeProfileCourse(
 }
 export type SocialProvider = 'instagram' | 'linkedin' | 'github' | 'discord';
 
+export interface DiscoverySocialLink {
+  provider: SocialProvider;
+  url: string;
+}
+
 export interface SocialConnections {
-  connections: { provider: SocialProvider; displayName: string | null }[];
+  connections: { provider: SocialProvider; displayName: string | null; discoveryUrl: string | null }[];
   availableProviders: SocialProvider[];
 }
 
@@ -793,4 +800,18 @@ export async function removeSocialConnection(provider: SocialProvider): Promise<
     method: 'DELETE',
     headers: { 'X-CSRF-Token': csrfToken },
   });
+}
+
+export async function setSocialDiscoveryLink(
+  provider: SocialProvider,
+  show: boolean,
+  profileUrl: string,
+): Promise<string | null> {
+  const { csrfToken } = await request('/api/auth/csrf');
+  const { discoveryUrl } = await request('/api/social-connections/' + provider + '/discovery', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
+    body: JSON.stringify({ show, profileUrl }),
+  });
+  return discoveryUrl;
 }

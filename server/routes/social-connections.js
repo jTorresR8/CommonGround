@@ -81,7 +81,7 @@ module.exports = function createSocialConnectionRoutes(db, providerFetch = fetch
 
   router.get('/', async (req, res) => {
     const [connections] = await db.execute(
-      'SELECT provider, display_name AS displayName FROM social_connections WHERE user_id = ?',
+      'SELECT provider, display_name AS displayName, discovery_url AS discoveryUrl FROM social_connections WHERE user_id = ?',
       [req.session.userId],
     );
     const availableProviders = Object.keys(providers).filter(providerConfig);
@@ -201,6 +201,54 @@ module.exports = function createSocialConnectionRoutes(db, providerFetch = fetch
       console.error('Social connection failed for ' + provider);
       return returnToProfile('failed');
     }
+  });
+
+  router.patch('/:provider/discovery', requireCsrf, async (req, res) => {
+    const { provider } = req.params;
+    const { show, profileUrl } = req.body ?? {};
+    if (!Object.hasOwn(providers, provider) || typeof show !== 'boolean') {
+      return res.status(400).json({ error: 'Choose a provider and whether to share it.' });
+    }
+
+    const [rows] = await db.execute(
+      'SELECT provider_account_id AS accountId, display_name AS displayName FROM social_connections WHERE user_id = ? AND provider = ?',
+      [req.session.userId, provider],
+    );
+    const link = rows[0];
+    if (!link) return res.status(404).json({ error: 'Connect this account first.' });
+
+    let discoveryUrl = null;
+    if (show) {
+      const name = link.displayName ?? '';
+      if (provider === 'github' && /^[a-z0-9-]{1,39}$/i.test(name)) {
+        discoveryUrl = 'https://github.com/' + name;
+      } else if (provider === 'discord' && /^\d{1,20}$/.test(link.accountId)) {
+        discoveryUrl = 'https://discord.com/users/' + link.accountId;
+      } else if (provider === 'instagram' && /^[a-z0-9_][a-z0-9_.]{0,29}$/i.test(name)) {
+        discoveryUrl = 'https://www.instagram.com/' + name + '/';
+      } else if (provider === 'linkedin' && typeof profileUrl === 'string') {
+        const match = /^https:\/\/(?:www\.)?linkedin\.com\/in\/([a-z0-9_%\-]+)\/?(?:\?[^#]*)?$/i.exec(profileUrl.trim());
+        if (match && match[1].length <= 200 && !/%(?:2e|2f|5c)/i.test(match[1])) {
+          discoveryUrl = 'https://www.linkedin.com/in/' + match[1] + '/';
+        }
+      }
+      if (!discoveryUrl) {
+        return res.status(400).json({
+          error: provider === 'linkedin'
+            ? 'Enter your public LinkedIn profile URL (linkedin.com/in/...).'
+            : 'Reconnect this account to share its profile link.',
+        });
+      }
+    }
+
+    const [result] = await db.execute(
+      'UPDATE social_connections SET discovery_url = ? WHERE user_id = ? AND provider = ? AND provider_account_id = ?',
+      [discoveryUrl, req.session.userId, provider, link.accountId],
+    );
+    if (!result.affectedRows) {
+      return res.status(404).json({ error: 'The connection changed. Refresh and try again.' });
+    }
+    res.json({ discoveryUrl });
   });
 
   router.delete('/:provider', requireCsrf, async (req, res) => {

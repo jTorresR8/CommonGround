@@ -4,6 +4,7 @@ import {
   getSocialConnections,
   startSocialConnection,
   removeSocialConnection,
+  setSocialDiscoveryLink,
   type SocialConnections,
   type SocialProvider,
 } from '../api/profileService';
@@ -26,6 +27,7 @@ export default function ProfileSocialLinks() {
   const [params, setParams] = useSearchParams();
   const [data, setData] = useState<SocialConnections | null>(null);
   const [busy, setBusy] = useState<SocialProvider | null>(null);
+  const [linkedinUrl, setLinkedinUrl] = useState('');
   const [error, setError] = useState('');
   const [message, setMessage] = useState(() => {
     const result = params.get('social');
@@ -73,12 +75,30 @@ export default function ProfileSocialLinks() {
     setBusy(null);
   }
 
+  async function shareLink(provider: SocialProvider, show: boolean) {
+    setBusy(provider);
+    setError('');
+    setMessage('');
+    try {
+      const discoveryUrl = await setSocialDiscoveryLink(provider, show, linkedinUrl);
+      setData(current => current && ({
+        ...current,
+        connections: current.connections.map(link =>
+          link.provider === provider ? { ...link, discoveryUrl } : link),
+      }));
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Unable to update this link.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
   return (
     <section className="profile-social-links" aria-labelledby="social-links-heading">
       <div className="profile-social-links-heading">
         <div>
           <h3 id="social-links-heading">Connect your socials</h3>
-          <p>Linked accounts are only visible to you.</p>
+          <p>Choose which links appear on your profiles in Discovery.</p>
         </div>
       </div>
       <div className="profile-social-grid">
@@ -90,22 +110,39 @@ export default function ProfileSocialLinks() {
           if (link) status = 'Disconnect';
           if (busy === id) status = 'Working...';
           return (
-            <button
-              key={id}
-              type="button"
-              className="profile-social-card"
-              disabled={busy !== null || (!link && !available)}
-              onClick={() => void handleClick(id, Boolean(link))}
-            >
-              <span className="profile-social-icon" aria-hidden="true">{icon}</span>
-              <span>
-                <strong>{label}</strong>
-                <small>{link ? link.displayName || 'Connected' : detail}</small>
-              </span>
-              <span className="profile-social-status">
-                {status}
-              </span>
-            </button>
+            <div key={id} className="profile-social-item">
+              <button
+                type="button"
+                className="profile-social-card"
+                disabled={busy !== null || (!link && !available)}
+                onClick={() => void handleClick(id, Boolean(link))}
+              >
+                <span className="profile-social-icon" aria-hidden="true">{icon}</span>
+                <span>
+                  <strong>{label}</strong>
+                  <small>{link ? link.displayName || 'Connected' : detail}</small>
+                </span>
+                <span className="profile-social-status">
+                  {status}
+                </span>
+              </button>
+              {link && (
+                <div className="profile-social-sharing">
+                  {id === 'linkedin' && !link.discoveryUrl && (
+                    <label>
+                      Public LinkedIn profile URL
+                      <input type="url" value={linkedinUrl}
+                        placeholder="https://www.linkedin.com/in/your-name/"
+                        onChange={event => setLinkedinUrl(event.target.value)} />
+                    </label>
+                  )}
+                  <button type="button" disabled={busy !== null}
+                    onClick={() => void shareLink(id, !link.discoveryUrl)}>
+                    {link.discoveryUrl ? 'Hide from Discovery' : 'Show in Discovery'}
+                  </button>
+                </div>
+              )}
+            </div>
           );
         })}
       </div>
