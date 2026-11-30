@@ -39,7 +39,7 @@ function getInterestCategory(interest: DiscoveryInterest) {
 }
 
 interface Props {
-  candidate: Pick<ProfileMatch, 'isDemo' | 'profileId' | 'displayName' | 'age' | 'bio' | 'score' | 'interests' | 'photoUrls' | 'photoUrl'>;
+  candidate: Pick<ProfileMatch, 'socialLinks' | 'isDemo' | 'profileId' | 'displayName' | 'age' | 'bio' | 'score' | 'interests' | 'photoUrls' | 'photoUrl'>;
   mode: string;
   busy?: boolean;
   onClose: () => void;
@@ -94,6 +94,18 @@ export default function PersonProfileDialog({ candidate, mode, busy, onClose, on
                 <h3>{candidate.displayName}{candidate.age != null && `, ${candidate.age}`}</h3>
                 <strong>{candidate.score}% compatible</strong>
                 {candidate.bio && <p>{candidate.bio}</p>}
+                {!!candidate.socialLinks?.length && (
+                  <section>
+                    <h4>Social links</h4>
+                    <div className="discovery-social-links">
+                      {candidate.socialLinks.map(({ provider, url }) => (
+                        <a key={provider} href={url} target="_blank" rel="noopener noreferrer">
+                          {{ github: 'GitHub', discord: 'Discord', linkedin: 'LinkedIn', instagram: 'Instagram' }[provider]}
+                        </a>
+                      ))}
+                    </div>
+                  </section>
+                )}
                 {interestSections.length > 0 && (
                   <div className="swipe-card-interest-sections">
                     {interestSections.map((section) => (
