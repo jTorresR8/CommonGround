@@ -199,6 +199,28 @@ function AdminDashboard({ user }: DashboardProps) {
       </header>
       <p className="dashboard-success">Showcase data resets when you log out of the administrator account.</p>
       <section className="admin-panel">
+        <p className="profile-eyebrow">Review queue</p>
+        <h3>Reported profiles</h3>
+        {reports.length === 0 ? <p>No open reports.</p> : (
+          <ul className="dashboard-list">
+            {reports.map((report) => (
+              <li className="admin-account-row" key={report.id}>
+                <div>
+                  <strong>{report.displayName}</strong>
+                  <p>{report.mode.replaceAll('_', ' ')} · Reported by {report.reporterEmail}</p>
+                  <p>{report.reason}{report.comment ? ` — ${report.comment}` : ''}</p>
+                </div>
+                <div>
+                  <button className="dashboard-action-button" type="button" onClick={() => handleInspect(report.profileId)}>Inspect</button>
+                  <button className="dashboard-action-button" type="button" onClick={() => handleDismiss(report.id)}>Dismiss</button>
+                  <button className="dashboard-action-button dashboard-danger-button" type="button" onClick={() => void handleDelete(report.profileId)}>Delete profile</button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      <section className="admin-panel">
         <p className="profile-eyebrow">User accounts</p>
         <h3>Created profiles</h3>
         {accounts.length === 0 ? <p>No profiles found.</p> : (
@@ -219,28 +241,6 @@ function AdminDashboard({ user }: DashboardProps) {
                     </button>
                   </div>
                 )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-      <section className="admin-panel">
-        <p className="profile-eyebrow">Review queue</p>
-        <h3>Reported profiles</h3>
-        {reports.length === 0 ? <p>No open reports.</p> : (
-          <ul className="dashboard-list">
-            {reports.map((report) => (
-              <li className="admin-account-row" key={report.id}>
-                <div>
-                  <strong>{report.displayName}</strong>
-                  <p>{report.mode.replaceAll('_', ' ')} · Reported by {report.reporterEmail}</p>
-                  <p>{report.reason}{report.comment ? ` — ${report.comment}` : ''}</p>
-                </div>
-                <div>
-                  <button className="dashboard-action-button" type="button" onClick={() => handleInspect(report.profileId)}>Inspect</button>
-                  <button className="dashboard-action-button" type="button" onClick={() => handleDismiss(report.id)}>Dismiss</button>
-                  <button className="dashboard-action-button dashboard-danger-button" type="button" onClick={() => void handleDelete(report.profileId)}>Delete profile</button>
-                </div>
               </li>
             ))}
           </ul>
