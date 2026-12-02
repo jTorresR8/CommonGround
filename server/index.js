@@ -10,6 +10,7 @@ const bookRoutes = require('./routes/books');
 const musicRoutes = require('./routes/music');
 const createCatalogRoutes = require('./routes/catalog');
 const createAuthRoutes = require('./routes/auth');
+const createSocialConnectionRoutes = require('./routes/social-connections');
 const createSessionMiddleware = require('./middleware/session');
 const createProfileRoutes = require('./routes/profiles');
 const createMessageRoutes = require('./routes/messages');
@@ -79,6 +80,7 @@ async function startServer() {
 
   app.use(sessionMiddleware);
   app.use('/api/auth', createAuthRoutes(pool));
+  app.use('/api/social-connections', createSocialConnectionRoutes(pool));
   app.use('/api/admin', createAdminRoutes(pool));
   // Authentication and protected profile routes will go here.
 

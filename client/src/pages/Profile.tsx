@@ -535,7 +535,6 @@ function Profile() {
             <ProfileInterests
               key={selectedProfile.id}
               selectedProfileId={selectedProfile.id}
-
             />
           </section>
         )}
@@ -553,7 +552,7 @@ function Profile() {
         </button>
       </div>
       <div id="profile-social-panel" hidden={!socialsOpen}>
-        {socialsOpen && <ProfileSocialLinks email={email} />}
+        {socialsOpen && <ProfileSocialLinks />}
       </div>
     </section>
   );

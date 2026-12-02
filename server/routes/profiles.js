@@ -1162,6 +1162,15 @@ module.exports = function createProfileRoutes(pool) {
         );
         await connection.query('START TRANSACTION READ ONLY');
 
+        const [owned] = await connection.execute(
+          'SELECT 1 FROM profiles WHERE id = ? AND user_id = ?',
+          [req.params.profileId, req.session.userId],
+        );
+        if (!owned.length) {
+          await connection.rollback();
+          return res.status(404).json({ error: 'Profile not found.' });
+        }
+
         const discovery = await discoverProfiles(
             connection,
             req.params.profileId,
@@ -1169,7 +1178,7 @@ module.exports = function createProfileRoutes(pool) {
         );
 
         await connection.commit();
-        res.json(discovery);
+        res.set('Cache-Control', 'no-store').json(discovery);
     } catch (error) {
         if (connection) {
             try {
