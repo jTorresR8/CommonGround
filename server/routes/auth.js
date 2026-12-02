@@ -21,6 +21,7 @@ module.exports = function createAuthRoutes(pool) {
   const csrfLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: 60,
+    skip: (req) => Boolean(req.session.userId && req.session.csrfToken),
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     message: { error: 'Too many requests. Please try again later.' },
@@ -54,9 +55,10 @@ dummyHashPromise.catch(() => {
 });
 
   router.get('/csrf', csrfLimiter, (req, res, next) => {
-    if (!req.session.csrfToken) {
-      req.session.csrfToken = randomBytes(32).toString('hex');
+    if (req.session.csrfToken) {
+      return res.json({ csrfToken: req.session.csrfToken });
     }
+    req.session.csrfToken = randomBytes(32).toString('hex');
 
     // Confirm the token is stored before returning it.
     req.session.save((error) => {

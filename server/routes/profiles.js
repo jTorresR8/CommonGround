@@ -1182,6 +1182,7 @@ module.exports = function createProfileRoutes(pool) {
         const setupErrors = [
             'Choose an active Friends, Dating, or Study Buddy profile.',
             'Add at least one course to your Study Buddy profile.',
+            'Complete your gender, settings, and three interest selections first.',
         ];
 
         if (setupErrors.includes(error.message)) {

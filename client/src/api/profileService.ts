@@ -310,6 +310,7 @@ export interface DiscoveryInterest {
 }
 
 export interface DiscoveryCandidate {
+  sharedCourses: Pick<SavedCourse, 'id' | 'courseCode' | 'title'>[];
   isDemo: boolean;
   age: number | null;
   profileId: string;
@@ -436,6 +437,7 @@ export interface AdminReport {
 }
 
 export interface AdminProfile {
+  photoUrls: string[];
   profileId: string;
   mode: ProfileMode;
   displayName: string;
@@ -476,6 +478,7 @@ export async function dismissAdminReport(reportId: string): Promise<void> {
 }
 
 export interface ProfileMatch {
+  sharedCourses: Pick<SavedCourse, 'id' | 'courseCode' | 'title'>[];
   isDemo: boolean;
   photoUrl: string | null;
   photoUrls: string[];

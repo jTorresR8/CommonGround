@@ -2715,6 +2715,16 @@
   line-height: 1.4;
 }
 
+.profile-page-content {
+  display: contents;
+}
+
+.profile-social-toggle {
+  align-self: flex-start;
+  flex-shrink: 0;
+  margin-top: 0.75rem;
+}
+
 @media (min-width: 1000px) and (min-height: 700px) {
   .app-shell:has(.matching-page) {
     box-sizing: border-box;
@@ -3142,7 +3152,7 @@
     min-height: 0;
     box-sizing: border-box;
     padding: 0;
-    overflow: hidden;
+    overflow-y: auto;
   }
 
   .profile-overview .profile-page-header {
@@ -3150,11 +3160,21 @@
     margin-bottom: 0.75rem;
   }
 
+  .profile-overview .profile-page-content {
+    display: flex;
+    flex: 0 0 100%;
+    min-height: 0;
+    flex-direction: column;
+  }
+
   .profile-overview .profile-mode-grid {
     flex: 1;
     grid-template-rows: minmax(0, 1fr);
     overflow-y: auto;
-    scrollbar-gutter: stable;
+  }
+
+  .profile-overview #profile-social-panel {
+    flex-shrink: 0;
   }
 
   .profile-mode-card .profile-showcase-hero,
@@ -3164,7 +3184,7 @@
 
   .profile-mode-card .profile-mode-empty { min-height: 0; }
 
-  .profile-overview > p {
+  .profile-overview .profile-page-content > p {
     flex-shrink: 0;
     margin: 0.4rem 0 0;
   }

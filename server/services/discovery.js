@@ -236,6 +236,7 @@ async function addProfileDetails(db, matches, viewer, profiles, interestDetails)
       return {
         ...match,
         age: candidate.age ?? null,
+        sharedCourses: candidate.courses.filter(course => viewer.courseIds.includes(course.id)),
         isDemo: Boolean(Number(candidate.is_demo)),
         bio: candidate.bio ?? '',
         photoUrls: photoUrlsByProfile.get(String(match.profileId)) ?? [],

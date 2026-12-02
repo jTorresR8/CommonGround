@@ -32,6 +32,9 @@ function getModeLabel(mode: ProfileMode) {
 }
 
 function Profile() {
+  const [socialsOpen, setSocialsOpen] = useState(() =>
+    new URLSearchParams(window.location.search).has('social')
+  );
   const { profileId: routeProfileId } = useParams<{ profileId?: string }>();
   const navigate = useNavigate();
   const [profiles, setProfiles] = useState<UserProfile[]>([]);
@@ -252,294 +255,306 @@ function Profile() {
     <section
       className={`profile-page${routeProfileId ? '' : ' profile-overview'}`}
     >
-      <header className="profile-page-header">
-        <div>
-          <p className="profile-eyebrow">Your space</p>
-          <h2>{routeProfileId ? 'Edit profile' : 'My Profiles'}</h2>
-          <p>
-            {routeProfileId
-              ? 'Update your photos, details, and interests.'
-              : 'Choose a profile to open its editor.'}
-          </p>
-        </div>
-      </header>
+      <div className="profile-page-content">
+        <header className="profile-page-header">
+          <div>
+            <p className="profile-eyebrow">Your space</p>
+            <h2>{routeProfileId ? 'Edit profile' : 'My Profiles'}</h2>
+            <p>
+              {routeProfileId
+                ? 'Update your photos, details, and interests.'
+                : 'Choose a profile to open its editor.'}
+            </p>
+          </div>
+        </header>
 
-      {!routeProfileId && (
-        <div className="profile-mode-grid">
-          {MODES.map((option) => {
-            const profile = profiles.find(
-              (saved) => saved.mode === option.value,
-            );
-            const active = profile?.isActive ?? false;
+        {!routeProfileId && (
+          <div className="profile-mode-grid">
+            {MODES.map((option) => {
+              const profile = profiles.find(
+                (saved) => saved.mode === option.value,
+              );
+              const active = profile?.isActive ?? false;
 
-            return (
-              <article
-                key={option.value}
-                className={`profile-mode-card${active ? '' : ' is-paused'}`}
-              >
-                <div className="profile-mode-card-header">
-                  <h3>{option.label}</h3>
+              return (
+                <article
+                  key={option.value}
+                  className={`profile-mode-card${active ? '' : ' is-paused'}`}
+                >
+                  <div className="profile-mode-card-header">
+                    <h3>{option.label}</h3>
 
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={active}
-                    aria-label={`Enable ${option.label} profile`}
-                    disabled={updatingMode !== null}
-                    onClick={() => void handleToggleMode(option.value)}
-                    className="profile-mode-switch"
-                  >
-                    <span aria-hidden="true" />
-                    {updatingMode === option.value
-                      ? 'Saving…'
-                      : active ? 'On' : 'Off'}
-                  </button>
-                </div>
-
-                {profile ? (
-                  <Link
-                    className="profile-card-trigger"
-                    to={`/profile/${encodeURIComponent(profile.id)}`}
-                    aria-label={`Edit your ${option.label} profile`}
-                  >
-                    <ProfileShowcase
-                      profileId={profile.id}
-                      displayName={profile.displayName}
-                      mode={profile.mode}
-                      age={age}
-                      compact
-                    />
-                  </Link>
-                ) : (
-                  <div className="profile-mode-empty">
-                    <span className="user-placeholder-icon" aria-hidden="true" />
-                    <p>Turn on {option.label} to set up this profile.</p>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={active}
+                      aria-label={`Enable ${option.label} profile`}
+                      disabled={updatingMode !== null}
+                      onClick={() => void handleToggleMode(option.value)}
+                      className="profile-mode-switch"
+                    >
+                      <span aria-hidden="true" />
+                      {updatingMode === option.value
+                        ? 'Saving…'
+                        : active ? 'On' : 'Off'}
+                    </button>
                   </div>
-                )}
 
-                <p className="profile-mode-status">
-                  {active
-                    ? 'Enabled — complete profiles can appear in discovery.'
-                    : profile
-                      ? 'Paused — hidden from discovery. Your details and chats are kept.'
-                      : 'Not enabled yet.'}
-                </p>
-              </article>
-            );
-          })}
-        </div>
-      )}
+                  {profile ? (
+                    <Link
+                      className="profile-card-trigger"
+                      to={`/profile/${encodeURIComponent(profile.id)}`}
+                      aria-label={`Edit your ${option.label} profile`}
+                    >
+                      <ProfileShowcase
+                        profileId={profile.id}
+                        displayName={profile.displayName}
+                        mode={profile.mode}
+                        age={age}
+                        compact
+                      />
+                    </Link>
+                  ) : (
+                    <div className="profile-mode-empty">
+                      <span className="user-placeholder-icon" aria-hidden="true" />
+                      <p>Turn on {option.label} to set up this profile.</p>
+                    </div>
+                  )}
 
-      {routeProfileId && !selectedProfile && (
-        <div className="profile-editor">
-          <p role="alert">That profile could not be found.</p>
-          <Link to="/profile">Back to profiles</Link>
-        </div>
-      )}
-
-      {selectedProfile && (
-        <section className="profile-editor profile-editor-page" aria-labelledby="profile-editor-heading">
-          <div className="profile-editor-header">
-            <div>
-              <p className="profile-eyebrow">Editing {getModeLabel(selectedProfile.mode)}</p>
-              <h3 id="profile-editor-heading">Your profile</h3>
-            </div>
-            <div className="profile-editor-header-actions">
-              <Link to="/profile">All profiles</Link>
-              <button
-                type="button"
-                className="profile-delete-button"
-                onClick={() => void handleDeleteProfile()}
-                disabled={profileDeleting}
-              >
-                {profileDeleting ? 'Deleting…' : 'Delete profile'}
-              </button>
-            </div>
+                  <p className="profile-mode-status">
+                    {active
+                      ? 'Enabled — complete profiles can appear in discovery.'
+                      : profile
+                        ? 'Paused — hidden from discovery. Your details and chats are kept.'
+                        : 'Not enabled yet.'}
+                  </p>
+                </article>
+              );
+            })}
           </div>
-          {profileDeleteError && <p role="alert">{profileDeleteError}</p>}
+        )}
 
-          <div className={`profile-editor-workspace${photoManagerOpen ? ' photo-manager-open' : ''}`}>
-            {photoManagerOpen && (
-              <ProfilePhotoManager
-                key={selectedProfile.id}
-                profileId={selectedProfile.id}
-                onCancel={() => setPhotoManagerOpen(false)}
-                onSaved={() => {
-                  setProfileRefreshKey((current) => current + 1);
-                }}
-              />
-            )}
-            <div className="profile-editor-card-column">
-              <ProfileShowcase
-                key={selectedProfile.id}
-                profileId={selectedProfile.id}
-                displayName={selectedProfile.displayName}
-                mode={selectedProfile.mode}
-                gender={gender}
-                phoneNumber={phoneNumber}
-                email={profileEmail}
-                age={age}
-                refreshKey={profileRefreshKey}
-                onAddPhoto={() => setPhotoManagerOpen(true)}
-                onEditDetails={() => setDetailsEditorOpen(true)}
-              />
-            </div>
+        {routeProfileId && !selectedProfile && (
+          <div className="profile-editor">
+            <p role="alert">That profile could not be found.</p>
+            <Link to="/profile">Back to profiles</Link>
           </div>
+        )}
 
-          {detailsEditorOpen && (
-            <form
-              className="profile-editor-details"
-              onSubmit={handleSaveDetails}
-              aria-busy={detailsSaving}
-            >
-              <div className="profile-editor-details-header">
-                <p className="profile-editor-note">
-                  Your name, phone number, and gender are shared across your profiles.
-                </p>
+        {selectedProfile && (
+          <section className="profile-editor profile-editor-page" aria-labelledby="profile-editor-heading">
+            <div className="profile-editor-header">
+              <div>
+                <p className="profile-eyebrow">Editing {getModeLabel(selectedProfile.mode)}</p>
+                <h3 id="profile-editor-heading">Your profile</h3>
+              </div>
+              <div className="profile-editor-header-actions">
+                <Link to="/profile">All profiles</Link>
                 <button
                   type="button"
-                  onClick={() => setDetailsEditorOpen(false)}
-                  disabled={detailsSaving}
+                  className="profile-delete-button"
+                  onClick={() => void handleDeleteProfile()}
+                  disabled={profileDeleting}
                 >
-                  Cancel
+                  {profileDeleting ? 'Deleting…' : 'Delete profile'}
                 </button>
               </div>
-              <label htmlFor="account-display-name">Display name</label>
-              <input
-                id="account-display-name"
-                autoComplete="nickname"
-                value={accountDisplayName}
-                onChange={(event) => setAccountDisplayName(event.target.value)}
-                required
-                maxLength={100}
-                disabled={detailsSaving}
-              />
+            </div>
+            {profileDeleteError && <p role="alert">{profileDeleteError}</p>}
 
-              <label htmlFor="account-phone">Phone number (optional)</label>
-              <input
-                id="account-phone"
-                type="tel"
-                autoComplete="tel"
-                value={phoneNumber}
-                onChange={(event) => setPhoneNumber(event.target.value)}
-                maxLength={32}
-                disabled={detailsSaving}
-              />
+            <div className={`profile-editor-workspace${photoManagerOpen ? ' photo-manager-open' : ''}`}>
+              {photoManagerOpen && (
+                <ProfilePhotoManager
+                  key={selectedProfile.id}
+                  profileId={selectedProfile.id}
+                  onCancel={() => setPhotoManagerOpen(false)}
+                  onSaved={() => {
+                    setProfileRefreshKey((current) => current + 1);
+                  }}
+                />
+              )}
+              <div className="profile-editor-card-column">
+                <ProfileShowcase
+                  key={selectedProfile.id}
+                  profileId={selectedProfile.id}
+                  displayName={selectedProfile.displayName}
+                  mode={selectedProfile.mode}
+                  gender={gender}
+                  phoneNumber={phoneNumber}
+                  email={profileEmail}
+                  age={age}
+                  refreshKey={profileRefreshKey}
+                  onAddPhoto={() => setPhotoManagerOpen(true)}
+                  onEditDetails={() => setDetailsEditorOpen(true)}
+                />
+              </div>
+            </div>
 
-              <label htmlFor="account-gender">Gender</label>
-              <select
-                id="account-gender"
-                value={gender}
-                required
-                disabled={detailsSaving}
-                onChange={(event) => {
-                  setGender(event.target.value as Gender | '');
-                  setDetailsMessage('');
-                  setDetailsError('');
-                }}
+            {detailsEditorOpen && (
+              <form
+                className="profile-editor-details"
+                onSubmit={handleSaveDetails}
+                aria-busy={detailsSaving}
               >
-                <option value="" disabled>Select your gender</option>
-                <option value="man">Man</option>
-                <option value="woman">Woman</option>
-                <option value="other">Other</option>
-              </select>
+                <div className="profile-editor-details-header">
+                  <p className="profile-editor-note">
+                    Your name, phone number, and gender are shared across your profiles.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setDetailsEditorOpen(false)}
+                    disabled={detailsSaving}
+                  >
+                    Cancel
+                  </button>
+                </div>
+                <label htmlFor="account-display-name">Display name</label>
+                <input
+                  id="account-display-name"
+                  autoComplete="nickname"
+                  value={accountDisplayName}
+                  onChange={(event) => setAccountDisplayName(event.target.value)}
+                  required
+                  maxLength={100}
+                  disabled={detailsSaving}
+                />
 
-              <label htmlFor="account-smokes">Do you smoke?</label>
-              <select
-                id="account-smokes"
-                value={smokes === null ? '' : smokes ? 'yes' : 'no'}
-                disabled={detailsSaving}
-                onChange={(event) => {
-                  const value = event.target.value;
-                  setSmokes(value === '' ? null : value === 'yes');
-                }}
-              >
-                <option value="">Prefer not to say</option>
-                <option value="no">No</option>
-                <option value="yes">Yes</option>
-              </select>
+                <label htmlFor="account-phone">Phone number (optional)</label>
+                <input
+                  id="account-phone"
+                  type="tel"
+                  autoComplete="tel"
+                  value={phoneNumber}
+                  onChange={(event) => setPhoneNumber(event.target.value)}
+                  maxLength={32}
+                  disabled={detailsSaving}
+                />
 
-              <label htmlFor="account-drinks">Do you drink?</label>
-              <select
-                id="account-drinks"
-                value={drinks === null ? '' : drinks ? 'yes' : 'no'}
-                disabled={detailsSaving}
-                onChange={(event) => {
-                  const value = event.target.value;
-                  setDrinks(value === '' ? null : value === 'yes');
-                }}
-              >
-                <option value="">Prefer not to say</option>
-                <option value="no">No</option>
-                <option value="yes">Yes</option>
-              </select>
+                <label htmlFor="account-gender">Gender</label>
+                <select
+                  id="account-gender"
+                  value={gender}
+                  required
+                  disabled={detailsSaving}
+                  onChange={(event) => {
+                    setGender(event.target.value as Gender | '');
+                    setDetailsMessage('');
+                    setDetailsError('');
+                  }}
+                >
+                  <option value="" disabled>Select your gender</option>
+                  <option value="man">Man</option>
+                  <option value="woman">Woman</option>
+                  <option value="other">Other</option>
+                </select>
 
-              <p className="profile-editor-note">
-                Smoking and drinking details are shared across all your profiles.
-                Matching preferences can be different for each mode.
-              </p>
+                <label htmlFor="account-smokes">Do you smoke?</label>
+                <select
+                  id="account-smokes"
+                  value={smokes === null ? '' : smokes ? 'yes' : 'no'}
+                  disabled={detailsSaving}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setSmokes(value === '' ? null : value === 'yes');
+                  }}
+                >
+                  <option value="">Prefer not to say</option>
+                  <option value="no">No</option>
+                  <option value="yes">Yes</option>
+                </select>
 
-              <label htmlFor="profile-email">Public email (optional)</label>
-              <input
-                id="profile-email"
-                type="email"
-                autoComplete="email"
-                placeholder={email || 'name@example.com'}
-                value={profileEmail}
-                onChange={(event) => setProfileEmail(event.target.value)}
-                maxLength={254}
-                disabled={detailsSaving}
-              />
+                <label htmlFor="account-drinks">Do you drink?</label>
+                <select
+                  id="account-drinks"
+                  value={drinks === null ? '' : drinks ? 'yes' : 'no'}
+                  disabled={detailsSaving}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setDrinks(value === '' ? null : value === 'yes');
+                  }}
+                >
+                  <option value="">Prefer not to say</option>
+                  <option value="no">No</option>
+                  <option value="yes">Yes</option>
+                </select>
 
-              <label htmlFor="profile-birth-date">Birth date (optional)</label>
-              <input
-                id="profile-birth-date"
-                type="date"
-                value={birthDate}
-                onChange={(event) => setBirthDate(event.target.value)}
-                disabled={detailsSaving}
-              />
-              <p>Your birth date stays private. Your profile displays your age.</p>
+                <p className="profile-editor-note">
+                  Smoking and drinking details are shared across all your profiles.
+                  Matching preferences can be different for each mode.
+                </p>
 
-              <button
-                type="submit"
-                disabled={!gender || !accountDisplayName.trim() || detailsSaving}
-              >
-                {detailsSaving ? 'Saving…' : 'Save profile details'}
-              </button>
+                <label htmlFor="profile-email">Public email (optional)</label>
+                <input
+                  id="profile-email"
+                  type="email"
+                  autoComplete="email"
+                  placeholder={email || 'name@example.com'}
+                  value={profileEmail}
+                  onChange={(event) => setProfileEmail(event.target.value)}
+                  maxLength={254}
+                  disabled={detailsSaving}
+                />
 
-              {detailsError && <p role="alert">{detailsError}</p>}
-              {detailsMessage && <p role="status">{detailsMessage}</p>}
-            </form>
-          )}
+                <label htmlFor="profile-birth-date">Birth date (optional)</label>
+                <input
+                  id="profile-birth-date"
+                  type="date"
+                  value={birthDate}
+                  onChange={(event) => setBirthDate(event.target.value)}
+                  disabled={detailsSaving}
+                />
+                <p>Your birth date stays private. Your profile displays your age.</p>
 
-          {detailsEditorOpen && selectedProfile.mode !== 'organizations' && (
-            <ProfileBioEditor key={`bio-${selectedProfile.id}`} profile={selectedProfile}
-              onSaved={bio => setProfiles(current => current.map(profile =>
-                profile.id === selectedProfile.id ? { ...profile, bio } : profile
-              ))} />
-          )}
+                <button
+                  type="submit"
+                  disabled={!gender || !accountDisplayName.trim() || detailsSaving}
+                >
+                  {detailsSaving ? 'Saving…' : 'Save profile details'}
+                </button>
 
-          <LocationSettings />
+                {detailsError && <p role="alert">{detailsError}</p>}
+                {detailsMessage && <p role="status">{detailsMessage}</p>}
+              </form>
+            )}
 
-          <ProfilePreferencesForm
-            key={`preferences-${selectedProfile.id}`}
-            profileId={selectedProfile.id}
-            mode={selectedProfile.mode}
-          />
+            {detailsEditorOpen && selectedProfile.mode !== 'organizations' && (
+              <ProfileBioEditor key={`bio-${selectedProfile.id}`} profile={selectedProfile}
+                onSaved={bio => setProfiles(current => current.map(profile =>
+                  profile.id === selectedProfile.id ? { ...profile, bio } : profile
+                ))} />
+            )}
 
-          <ProfileInterests
-            key={selectedProfile.id}
-            selectedProfileId={selectedProfile.id}
+            <LocationSettings />
 
-          />
-          <ProfileSocialLinks email={email} />
-        </section>
-      )}
+            <ProfilePreferencesForm
+              key={`preferences-${selectedProfile.id}`}
+              profileId={selectedProfile.id}
+              mode={selectedProfile.mode}
+            />
 
-      {message && <p role="status">{message}</p>}
+            <ProfileInterests
+              key={selectedProfile.id}
+              selectedProfileId={selectedProfile.id}
 
-    {saveError && <p role="alert">{saveError}</p>}
+            />
+          </section>
+        )}
+
+        {message && <p role="status">{message}</p>}
+        {saveError && <p role="alert">{saveError}</p>}
+        <button
+          className="dashboard-action-button profile-social-toggle"
+          type="button"
+          aria-expanded={socialsOpen}
+          aria-controls="profile-social-panel"
+          onClick={() => setSocialsOpen(open => !open)}
+        >
+          {socialsOpen ? 'Hide socials' : 'Connect your socials'}
+        </button>
+      </div>
+      <div id="profile-social-panel" hidden={!socialsOpen}>
+        {socialsOpen && <ProfileSocialLinks email={email} />}
+      </div>
     </section>
   );
 }
