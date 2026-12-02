@@ -24,13 +24,15 @@ module.exports = function createPhotoRoutes(pool) {
     }
 
     try {
+      const viewerId = req.session.userId ?? null;
       const [photos] = await pool.execute(
         `SELECT photo.storage_key AS storageKey
          FROM profile_photos photo
          JOIN profiles owner ON owner.id = photo.profile_id
          WHERE photo.id = ?
            AND (
-             owner.user_id = ?
+             ? = 1
+             OR owner.user_id = ?
              OR (
                owner.is_active = 1
                AND NOT EXISTS (
@@ -56,10 +58,11 @@ module.exports = function createPhotoRoutes(pool) {
            )`,
         [
           photoId,
-          req.session.userId,
-          req.session.userId,
-          req.session.userId,
-          req.session.userId,
+          req.session.isAdmin === true ? 1 : 0,
+          viewerId,
+          viewerId,
+          viewerId,
+          viewerId,
         ],
       );
 

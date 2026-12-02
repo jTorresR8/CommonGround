@@ -1,194 +1,107 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
+  getAdminAccounts,
+  getAdminReports,
+  deleteAdminProfile,
+  dismissAdminReport,
+  getAdminProfile,
   type AdminAccount,
   type AdminProfile,
   type AdminReport,
 } from '../api/profileService';
-import { type User } from '../App';
+import type { User } from '../App';
+import DiscoveryProfileDialog from '../components/DiscoveryProfileDialog';
 
 interface DashboardProps {
   user: User;
 }
 
-type DemoAdminProfile = AdminProfile;
-
-const DEMO_ACCOUNTS: AdminAccount[] = [
-  {
-    userId: 'demo-user-1',
-    email: 'maya.demo@example.com',
-    profileId: 'demo-profile-1',
-    mode: 'friends',
-    displayName: 'Maya Chen',
-  },
-  {
-    userId: 'demo-user-2',
-    email: 'jordan.demo@example.com',
-    profileId: 'demo-profile-2',
-    mode: 'dating',
-    displayName: 'Jordan Brooks',
-  },
-  {
-    userId: 'demo-user-3',
-    email: 'alex.demo@example.com',
-    profileId: 'demo-profile-3',
-    mode: 'study_buddy',
-    displayName: 'Alex Rivera',
-  },
-];
-
-const DEMO_REPORTS: AdminReport[] = [
-  {
-    id: 'demo-report-1',
-    profileId: 'demo-profile-2',
-    mode: 'dating',
-    displayName: 'Jordan Brooks',
-    reporterEmail: 'demo.reporter@example.com',
-    reason: 'Inappropriate or suspicious profile',
-    comment: 'The profile appears to use copied information.',
-    createdAt: '2026-11-15T10:30:00.000Z',
-  },
-  {
-    id: 'demo-report-2',
-    profileId: 'demo-profile-3',
-    mode: 'study_buddy',
-    displayName: 'Alex Rivera',
-    reporterEmail: 'sam.demo@example.com',
-    reason: 'Inappropriate or suspicious profile',
-    comment: 'Please review the profile details.',
-    createdAt: '2026-11-14T15:00:00.000Z',
-  },
-];
-
-const DEMO_PROFILES: Record<string, DemoAdminProfile> = {
-  'demo-profile-1': {
-    profileId: 'demo-profile-1',
-    mode: 'friends',
-    displayName: 'Maya Chen',
-    gender: 'woman',
-    age: 27,
-    bio: 'Looking for creative people to explore the city with.',
-    email: 'maya.demo@example.com',
-    interests: ['Photography', 'Coffee', 'Museums'],
-  },
-  'demo-profile-2': {
-    profileId: 'demo-profile-2',
-    mode: 'dating',
-    displayName: 'Jordan Brooks',
-    gender: 'man',
-    age: 30,
-    bio: 'Weekend hikes, live music, and good conversation.',
-    email: 'jordan.demo@example.com',
-    interests: ['Hiking', 'Music', 'Cooking'],
-  },
-  'demo-profile-3': {
-    profileId: 'demo-profile-3',
-    mode: 'study_buddy',
-    displayName: 'Alex Rivera',
-    gender: 'other',
-    age: 24,
-    bio: 'Preparing for exams and always happy to share study tips.',
-    email: 'alex.demo@example.com',
-    interests: ['Technology', 'Reading', 'Languages'],
-  },
-};
-
-interface AdminProfileViewProps {
-  profile: DemoAdminProfile;
-  reports: AdminReport[];
-  onBack: () => void;
-  onDelete: () => void;
-}
-
-function AdminProfileView({
-  profile,
-  reports,
-  onBack,
-  onDelete,
-}: AdminProfileViewProps) {
-  return (
-    <section className="admin-profile-view">
-      <button className="admin-back-button" type="button" onClick={onBack}>
-        ← Back to dashboard
-      </button>
-      <div className="admin-profile-view-header">
-        <div>
-          <p className="profile-eyebrow">Profile inspection</p>
-          <h2>{profile.displayName}</h2>
-          <p>{profile.mode.replaceAll('_', ' ')} · {profile.age} · {profile.gender}</p>
-        </div>
-        <button className="dashboard-action-button dashboard-danger-button" type="button" onClick={onDelete}>
-          Delete profile
-        </button>
-      </div>
-
-      <div className="admin-profile-view-grid">
-        <article className="swipe-card admin-inspection-card" aria-label={`${profile.displayName}'s profile`}>
-          <div className="swipe-card-placeholder" aria-hidden="true">
-            <span className="user-placeholder-icon" />
-          </div>
-          <div className="swipe-card-content">
-            <span>{profile.mode.replaceAll('_', ' ')}</span>
-            <h3>{profile.displayName}{profile.age ? `, ${profile.age}` : ''}</h3>
-            <strong>Profile under review</strong>
-            <p>{profile.bio || 'No bio provided.'}</p>
-            <p className="admin-profile-email">{profile.email}</p>
-            <div className="swipe-card-interest-sections">
-              <section>
-                <h4>Interests</h4>
-                <div className="swipe-card-interests">
-                  {profile.interests.map((interest) => (
-                    <span key={interest}>{interest}</span>
-                  ))}
-                </div>
-              </section>
-            </div>
-          </div>
-        </article>
-        <div className="admin-profile-details">
-          <div className="admin-profile-detail-card">
-            <p className="profile-eyebrow">Reports</p>
-            {reports.length === 0 ? <p>No open reports for this profile.</p> : reports.map((report) => (
-              <p key={report.id}>{report.reason}{report.comment ? ` — ${report.comment}` : ''}</p>
-            ))}
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-}
-
 function AdminDashboard({ user }: DashboardProps) {
-  const [accounts, setAccounts] = useState<AdminAccount[]>(() => [...DEMO_ACCOUNTS]);
-  const [reports, setReports] = useState<AdminReport[]>(() => [...DEMO_REPORTS]);
-  const [selectedProfile, setSelectedProfile] = useState<DemoAdminProfile | null>(null);
+  const [accounts, setAccounts] = useState<AdminAccount[]>([]);
+  const [reports, setReports] = useState<AdminReport[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [selectedProfile, setSelectedProfile] = useState<AdminProfile | null>(null);
+  const [actionError, setActionError] = useState('');
 
-  function handleDelete(profileId: string) {
-    if (!window.confirm('Delete this profile?')) return;
-    setAccounts((current) => current.filter((account) => account.profileId !== profileId));
-    setReports((current) => current.filter((report) => report.profileId !== profileId));
-    setSelectedProfile((current) => current?.profileId === profileId ? null : current);
+  useEffect(() => {
+    let active = true;
+
+    async function loadDashboard() {
+      try {
+        const [accounts, reports] = await Promise.all([
+          getAdminAccounts(),
+          getAdminReports(),
+        ]);
+
+        if (active) {
+          setAccounts(accounts);
+          setReports(reports);
+        }
+      } catch (error) {
+        if (active) {
+          setLoadError(
+            error instanceof Error ? error.message : 'Could not load admin data.'
+          );
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    void loadDashboard();
+    return () => { active = false; };
+  }, []);
+
+    async function handleDismiss(reportId: string) {
+    setActionError('');
+    try {
+      await dismissAdminReport(reportId);
+      setReports(current => current.filter(report => report.id !== reportId));
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Could not dismiss the report.');
+    }
   }
 
-  function handleDismiss(reportId: string) {
-    setReports((current) => current.filter((report) => report.id !== reportId));
+  async function handleDelete(profileId: string) {
+    const profile = accounts.find(account => account.profileId === profileId);
+    const name = profile?.displayName ?? 'this user';
+    const mode = profile?.mode?.replaceAll('_', ' ') ?? 'selected';
+
+    if (!window.confirm(
+      `Permanently delete the ${mode} profile for ${name}? ` +
+      'This also removes its matches and messages.'
+    )) return;
+
+    setActionError('');
+    try {
+      await deleteAdminProfile(profileId);
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Could not delete the profile.');
+      return;
+    }
+
+    setSelectedProfile(null);
+    setAccounts(current => current.filter(account => account.profileId !== profileId));
+    setReports(current => current.filter(report => report.profileId !== profileId));
+
+    try {
+      setAccounts(await getAdminAccounts());
+    } catch {
+      setActionError('Profile deleted. Refresh to reload the account list.');
+    }
   }
 
-  function handleInspect(profileId: string) {
-    setSelectedProfile(DEMO_PROFILES[profileId] ?? null);
+  async function handleInspect(profileId: string) {
+    setActionError('');
+    try {
+      setSelectedProfile(await getAdminProfile(profileId));
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Could not open the profile.');
+    }
   }
-
-  if (selectedProfile) {
-    return (
-      <div className="admin-page">
-        <AdminProfileView
-          profile={selectedProfile}
-          reports={reports.filter((report) => report.profileId === selectedProfile.profileId)}
-          onBack={() => setSelectedProfile(null)}
-          onDelete={() => handleDelete(selectedProfile.profileId)}
-        />
-      </div>
-    );
-  }
+  if (loading) return <p>Loading accounts and reports…</p>;
+  if (loadError) return <p role="alert">{loadError}</p>;
 
   return (
     <div className="admin-page">
@@ -197,7 +110,67 @@ function AdminDashboard({ user }: DashboardProps) {
         <h2>Administrator Dashboard</h2>
         <p>Welcome, {user.email || 'Admin'}.</p>
       </header>
-      <p className="dashboard-success">Showcase data resets when you log out of the administrator account.</p>
+      {actionError && <p role="alert">{actionError}</p>}
+
+        {selectedProfile && (
+          <DiscoveryProfileDialog
+            key={selectedProfile.profileId}
+            name={selectedProfile.displayName}
+            photos={selectedProfile.photoUrls}
+            onClose={() => setSelectedProfile(null)}
+          >
+            <div className="swipe-card-content">
+              <span>{selectedProfile.mode.replaceAll('_', ' ')}</span>
+              <h3>
+                {selectedProfile.displayName}
+                {selectedProfile.age != null && `, ${selectedProfile.age}`}
+              </h3>
+              {selectedProfile.bio && <p>{selectedProfile.bio}</p>}
+              <p>{selectedProfile.email}</p>
+
+              {selectedProfile.interests.length > 0 && (
+                <section>
+                  <h4>Interests</h4>
+                  <div className="swipe-card-interests">
+                    {selectedProfile.interests.map(interest => (
+                      <span key={interest}>{interest}</span>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {reports.filter(report => report.profileId === selectedProfile.profileId)
+                .map(report => (
+                  <p key={report.id}>
+                    <strong>Reported for {report.reason}</strong>
+                    {report.comment && ` — ${report.comment}`}
+                  </p>
+                ))}
+            </div>
+          </DiscoveryProfileDialog>
+        )}
+      <section className="admin-panel">
+        <p className="profile-eyebrow">Review queue</p>
+        <h3>Reported profiles</h3>
+        {reports.length === 0 ? <p>No open reports.</p> : (
+          <ul className="dashboard-list">
+            {reports.map((report) => (
+              <li className="admin-account-row" key={report.id}>
+                <div>
+                  <strong>{report.displayName}</strong>
+                  <p>{report.mode.replaceAll('_', ' ')} · Reported by {report.reporterEmail}</p>
+                  <p>{report.reason}{report.comment ? ` — ${report.comment}` : ''}</p>
+                </div>
+                <div>
+                  <button className="dashboard-action-button" type="button" onClick={() => handleInspect(report.profileId)}>Inspect</button>
+                  <button className="dashboard-action-button" type="button" onClick={() => handleDismiss(report.id)}>Dismiss</button>
+                  <button className="dashboard-action-button dashboard-danger-button" type="button" onClick={() => void handleDelete(report.profileId)}>Delete profile</button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
       <section className="admin-panel">
         <p className="profile-eyebrow">User accounts</p>
         <h3>Created profiles</h3>
@@ -219,28 +192,6 @@ function AdminDashboard({ user }: DashboardProps) {
                     </button>
                   </div>
                 )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-      <section className="admin-panel">
-        <p className="profile-eyebrow">Review queue</p>
-        <h3>Reported profiles</h3>
-        {reports.length === 0 ? <p>No open reports.</p> : (
-          <ul className="dashboard-list">
-            {reports.map((report) => (
-              <li className="admin-account-row" key={report.id}>
-                <div>
-                  <strong>{report.displayName}</strong>
-                  <p>{report.mode.replaceAll('_', ' ')} · Reported by {report.reporterEmail}</p>
-                  <p>{report.reason}{report.comment ? ` — ${report.comment}` : ''}</p>
-                </div>
-                <div>
-                  <button className="dashboard-action-button" type="button" onClick={() => handleInspect(report.profileId)}>Inspect</button>
-                  <button className="dashboard-action-button" type="button" onClick={() => handleDismiss(report.id)}>Dismiss</button>
-                  <button className="dashboard-action-button dashboard-danger-button" type="button" onClick={() => void handleDelete(report.profileId)}>Delete profile</button>
-                </div>
               </li>
             ))}
           </ul>

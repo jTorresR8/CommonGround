@@ -39,7 +39,7 @@ function getInterestCategory(interest: DiscoveryInterest) {
 }
 
 interface Props {
-  candidate: Pick<ProfileMatch, 'socialLinks' | 'isDemo' | 'profileId' | 'displayName' | 'age' | 'bio' | 'score' | 'interests' | 'photoUrls' | 'photoUrl'>;
+  candidate: Pick<ProfileMatch, 'sharedCourses' | 'socialLinks' | 'isDemo' | 'profileId' | 'displayName' | 'age' | 'bio' | 'score' | 'interests' | 'photoUrls' | 'photoUrl'>;
   mode: string;
   busy?: boolean;
   onClose: () => void;
@@ -94,6 +94,18 @@ export default function PersonProfileDialog({ candidate, mode, busy, onClose, on
                 <h3>{candidate.displayName}{candidate.age != null && `, ${candidate.age}`}</h3>
                 <strong>{candidate.score}% compatible</strong>
                 {candidate.bio && <p>{candidate.bio}</p>}
+                {mode === 'study_buddy' && candidate.sharedCourses?.length > 0 && (
+                  <section>
+                    <h4>Shared courses</h4>
+                    <div className="swipe-card-interests">
+                      {candidate.sharedCourses.map(course => (
+                        <span key={course.id} className="interest-bubble interest-bubble-shared">
+                          {course.courseCode} — {course.title}
+                        </span>
+                      ))}
+                    </div>
+                  </section>
+                )}
                 {!!candidate.socialLinks?.length && (
                   <section>
                     <h4>Social links</h4>

@@ -93,7 +93,20 @@ module.exports = function createAdminRoutes(pool) {
          ORDER BY i.name`,
         [req.params.profileId],
       );
-      res.json({ profile: { ...profiles[0], interests: interests.map((interest) => interest.name) } });
+      const [photos] = await pool.execute(
+        `SELECT CAST(id AS CHAR) AS photoId
+         FROM profile_photos
+         WHERE profile_id = ?
+         ORDER BY position, id`,
+        [req.params.profileId],
+      );
+      res.json({
+        profile: {
+          ...profiles[0],
+          interests: interests.map((interest) => interest.name),
+          photoUrls: photos.map((photo) => `/api/photos/${photo.photoId}`),
+        },
+      });
     } catch (error) {
       next(error);
     }

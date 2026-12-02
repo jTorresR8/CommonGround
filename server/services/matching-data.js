@@ -118,7 +118,7 @@ async function loadMatchingProfiles(db, ids) {
   const result = new Map(
       profiles.map((row) => [
         String(row.id),
-        { ...row, selectedSlugs: [], courseIds: [] },
+        { ...row, selectedSlugs: [], courseIds: [], courses: [] },
       ]),
     );
 
@@ -136,14 +136,16 @@ async function loadMatchingProfiles(db, ids) {
       const [courses] = await db.execute(
         `SELECT
           CAST(profile_id AS CHAR) AS profileId,
-          CAST(course_id AS CHAR) AS courseId
-        FROM profile_courses
-        WHERE profile_id IN (${coursePlaceholders})`,
+          CAST(course_id AS CHAR) AS courseId, c.course_code AS courseCode, c.title
+        FROM profile_courses JOIN courses c ON c.id = course_id
+        WHERE profile_id IN (${coursePlaceholders}) ORDER BY c.course_code, c.id`,
         studyProfileIds,
       );
 
       for (const course of courses) {
-        result.get(course.profileId).courseIds.push(course.courseId);
+        const profile = result.get(course.profileId);
+        profile.courseIds.push(course.courseId);
+        profile.courses.push({ id: course.courseId, courseCode: course.courseCode, title: course.title });
       }
     }
 
